@@ -72,7 +72,7 @@ All settings are environment variables; see [.env.example](.env.example).
 | `TZ` | Container time zone for the nightly sync, e.g. `America/New_York` (default UTC) |
 | `SYNC_HOUR` | Local hour of the nightly sync and backup (default 4) |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Nightly database snapshots: folder (`<DATA_DIR>/backups`) and how many to keep (7) |
-| `NOTIFY_URL` | Optional: failure alerts are POSTed here as plain text (e.g. an ntfy topic URL) |
+| `NOTIFY_URL` | Optional: failure alerts are POSTed here as plain text (e.g. an ntfy topic URL). Treated as a secret, so it may carry a token such as ntfy `?auth=`; it is never logged |
 
 **Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
 

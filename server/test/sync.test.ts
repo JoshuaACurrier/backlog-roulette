@@ -10,6 +10,7 @@ import { crawlAppDetails, crawlStoreItems } from "../src/sync/store.js";
 import { compileFilter, evaluateDynamic, type AppFacts } from "../src/steam/dynamic.js";
 import { backupDatabase, BACKUP_PATTERN } from "../src/backup.js";
 import { JobRunner, msUntilHour } from "../src/sync/scheduler.js";
+import { makeNotifier } from "../src/notify.js";
 import { listCollections, libraryProgress } from "../src/library.js";
 
 const STEAM_ID = "76561197960278073";
@@ -238,4 +239,21 @@ test("nightly timer: next occurrence of the hour in local time", () => {
   assert.equal(msUntilHour(4, at(3, 30)), 30 * 60_000);
   assert.equal(msUntilHour(4, at(4, 0)), 24 * 3600_000);
   assert.equal(msUntilHour(4, at(5)), 23 * 3600_000);
+});
+
+test("alerts: NOTIFY_URL (it may carry an access token) never reaches the log", async () => {
+  const url = "https://ntfy.example/topic?auth=SECRET-NTFY-TOKEN";
+  const logged: string[] = [];
+  const notify = makeNotifier(url, (m) => logged.push(m));
+  mockFetch(() => new Response("denied", { status: 403 }));
+  await notify("test");
+  mock.restoreAll();
+  mockFetch(() => {
+    throw new TypeError(`fetch failed: ${url}`);
+  });
+  await notify("test");
+  assert.equal(logged.length, 2);
+  for (const line of logged) {
+    assert.ok(!line.includes("SECRET-NTFY-TOKEN") && !line.includes("ntfy.example"), line);
+  }
 });

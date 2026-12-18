@@ -1,6 +1,8 @@
 /**
  * Optional failure alerts: a plain-text POST to NOTIFY_URL (ntfy, a webhook relay, ...).
  * Sending never throws; an unreachable alert endpoint must not break a sync.
+ * The URL is treated as a secret (it may carry a token, e.g. ntfy ?auth=): it is never
+ * logged, and failures report only the HTTP status or the error type.
  */
 export type Notify = (message: string) => Promise<void>;
 
