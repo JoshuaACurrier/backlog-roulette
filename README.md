@@ -2,9 +2,9 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: v0.8, growing again.** A personal project that runs every day on a home server. It was called done at v0.6, then a second round of features started; what's coming is under [Roadmap](#roadmap), and ideas that were dropped are under [Not built](#not-built).
+> **Status: v0.9, growing again.** A personal project that runs every day on a home server. It was called done at v0.6, then a second round of features started; what's coming is under [Roadmap](#roadmap), and ideas that were dropped are under [Not built](#not-built).
 
-> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (78 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (83 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
@@ -18,11 +18,13 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
   - Two ways to spin. The **reel** runs past the pick and stops at a random point inside it. The **three-reel slot** lands on a genre, then a decade, then a game from both. Either way the game is picked first, so the style changes the show, not the odds.
   - Reel ticks, a win chime and confetti, each with its own on/off switch. Confetti stays off when your system asks for reduced motion.
   - **Lean on my tier list:** favours backlog games that share tags with the games you rank high, and plays down ones like your F tier. It leans rather than decides (the closest match is about four times as likely as an average game), and the reveal says why.
+  - **Give it another shot:** spin from games you played for one to three hours and then left alone for a year, instead of unplayed ones.
   - **Bracket night:** draws 16 games from the same filters and plays them off two at a time, "which would you rather play tonight?", down to one. The winner gets the usual reveal and goes into the history.
   - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**. Every pick is kept in a history, which you can clear; Never and Not tonight marks survive a clear.
-- **Tier list.** Rank games into S, A, B, C, F and Never again by dragging them from a searchable tray to the exact spot you want, or by clicking a game and choosing its tier, which also works on a phone. Each row shows the top of its tier, and a "+N" tile opens the whole tier, where you can drag to reorder. Never again games are never offered by the randomizer. Every game page has the same tier buttons. **Quick rank** places unranked games for you by asking which of two games is better: about seven questions per game for a hundred ranked, with one more about the tier when it lands between two.
+- **Tier list.** Rank games into S, A, B, C, F and Never again by dragging them from a searchable tray to the exact spot you want, or by clicking a game and choosing its tier, which also works on a phone. Each row shows the top of its tier, and a "+N" tile opens the whole tier, where you can drag to reorder. Never again games are never offered by the randomizer. Every game page has the same tier buttons. **Quick rank** places unranked games for you by asking which of two games is better: about seven questions per game for a hundred ranked, with one more about the tier when it lands between two. **Share image** makes a PNG of the board (the top 10 of each tier, or everything) to download, copy or share.
 - **Steam collections, including dynamic ones**, synced from your PC by a small script.
-- **Daily snapshot.** Each nightly sync records your library totals and the minutes each game gained that day, for the coming Stats page. Steam only reports totals, so this history starts the day it's switched on.
+- **Stats.** What you buy vs. what you play (each genre's share of your unplayed pile against its share of your hours), your library by release year, games worth another shot, your backlog over time, hours per month, what you did with your spins, and each genre's tier mix. Every chart has a table view.
+- **Daily snapshot.** Each nightly sync records your library totals and the minutes each game gained that day, which feed the Stats page's trend charts. Steam only reports totals, so this history starts the day it's switched on.
 - **Clear setup messages** when something is missing: no Steam key, a private profile, the first sync still running, no collections imported yet.
 - **Self-hosted, single container, SQLite.** Nightly backups, optional failure alerts, and an optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
 
@@ -112,6 +114,7 @@ The project was built in milestones over a few sessions of conversation with Cla
 - **M4** Achievements, reordering within a tier, setup messages
 - **v0.7** Daily snapshot, Steam Deck filter, reel sound and confetti, three-reel slot
 - **v0.8** Taste-weighted spins, bracket night, Quick rank (this or that)
+- **v0.9** Shareable tier list image, Stats page, give-it-another-shot spins
 
 A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -119,7 +122,6 @@ A second Claude Code session on the home server handled deployment. The owner ap
 
 Requested after v0.6, in build order:
 
-- **v0.9** A shareable tier list image, and a Stats page: what you buy vs. what you play, give it another shot, your library by era, backlog over time, spin follow-through
 - **v1.0** Wrapped: a monthly or yearly recap card
 
 ### Not built

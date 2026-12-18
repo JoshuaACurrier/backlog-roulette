@@ -70,6 +70,19 @@ The pick is always the first draw (random or seeded), so the style changes what'
 
 `web/src/quickRank.ts`. The ranked list is S to F, each in its own order, Never again left out. A new game is placed by binary search: each answer halves the range, so n ranked games take at most ⌈log₂(n + 1)⌉ questions. If the spot is inside a tier, that's its tier; if it sits between two tiers (or past either end), the last question offers the tiers from the one above to the one below. The game goes before the next ranked game when that one shares the tier, else at the tier's end. Never again stays a deliberate button.
 
+## Stats
+
+`GET /api/stats` (`server/src/report.ts`) builds the whole page in one pass (about 40 ms on a 1,700-game library):
+
+- **Buy vs. play:** each game gets one genre, as in the slot (`genreOf`). For the ten genres with the most games, the share of all unplayed games against the share of all minutes played. Untagged and Other are left out.
+- **By release year:** played and unplayed per year, every year from the oldest to the newest (empty years included), plus the undated count and the oldest unplayed game.
+- **Give it another shot:** played 60 to 180 minutes and not since 365 days ago (`SHOT` in `randomizer.ts`). The same rule is a spin filter, `shot: true`, which replaces the unplayed rule and keeps every other exclusion.
+- **Backlog over time / hours per month:** `daily_stats` and `play_log`, so both start when the snapshot did.
+- **Spin follow-through:** picks by outcome, and for Play picks whether the game gained 30 or more minutes since (`playtime_at_pick` against today).
+- **Tier mix by genre:** genres with at least three games ranked S to F, top eight by count.
+
+Charts are hand-rolled SVG (`web/src/charts.tsx`): no chart library. Colours are validated slots for the dark panel; the tier mix uses a light-to-dark blue ramp rather than the tier list's own colours, which fail the colour-blindness checks as a series palette.
+
 ## Daily snapshot
 
 Steam reports only lifetime totals, so history has to be recorded as it happens (`server/src/stats.ts`):

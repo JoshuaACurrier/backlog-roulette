@@ -20,7 +20,7 @@ export function activityDay(unixSeconds: number): string {
 export interface Snapshot {
   day: string;
   owned: number;
-  /** Games at or under the randomizer's playtime threshold. */
+  /** Games (not DLC or tools) at or under the randomizer's playtime threshold. */
   unplayed: number;
   /** Games the randomizer would offer with no filters. */
   backlog: number;
@@ -32,9 +32,9 @@ export function recordSnapshot(db: Db, steamId: string, now = Math.floor(Date.no
   const threshold = getSettings(db, steamId).playtimeThresholdMinutes;
   const totals = db
     .prepare(
-      `SELECT COUNT(*) AS owned, COALESCE(SUM(playtime_minutes), 0) AS minutes,
-              COALESCE(SUM(playtime_minutes <= ?), 0) AS unplayed
-       FROM owned_games WHERE steamid = ?`,
+      `SELECT COUNT(*) AS owned, COALESCE(SUM(o.playtime_minutes), 0) AS minutes,
+              COALESCE(SUM(o.playtime_minutes <= ? AND (a.type IS NULL OR a.type IN ('game', 'mod'))), 0) AS unplayed
+       FROM owned_games o JOIN apps a ON a.appid = o.appid WHERE o.steamid = ?`,
     )
     .get(threshold, steamId) as { owned: number; minutes: number; unplayed: number };
   const snap: Snapshot = {

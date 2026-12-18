@@ -9,7 +9,8 @@ import { MIN_RANKED, strongestTags, TasteError, tasteModel, tasteWeights, weight
 
 /**
  * The backlog randomizer (docs/DESIGN.md, "Randomizer pool"):
- *   1. owned games with playtime at or under the threshold,
+ *   1. owned games with playtime at or under the threshold (or, for "give it another
+ *      shot", played an hour to three and not in a year),
  *   2. that are games (or mods, or delisted),
  *   3. minus the excluded collections (Hidden among them unless "include hidden" is on),
  *   4. minus the games marked Never, those marked Not tonight until it expires, and
@@ -140,7 +141,12 @@ export interface SpinFilters {
   taste?: boolean;
   /** Recorded on picks that won a bracket: its size. */
   bracket?: number;
+  /** Give it another shot: games tried briefly and left alone for a year, instead of unplayed ones. */
+  shot?: boolean;
 }
+
+/** "Give it another shot": played this long (minutes), and not since this many days ago. */
+export const SHOT = { minMinutes: 60, maxMinutes: 180, idleDays: 365 } as const;
 
 export const DECK_FILTERS = ["verified", "playable"] as const;
 export type DeckFilter = (typeof DECK_FILTERS)[number];
@@ -177,10 +183,13 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
   const settings = getSettings(db, steamId);
   const rows = db
     .prepare(
-      `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
-       WHERE o.steamid = ? AND o.playtime_minutes <= ? ORDER BY o.appid`,
+      filters.shot
+        ? `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
+           WHERE o.steamid = ? AND o.playtime_minutes BETWEEN ? AND ? AND COALESCE(o.last_played, 0) < ? ORDER BY o.appid`
+        : `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
+           WHERE o.steamid = ? AND o.playtime_minutes <= ? ORDER BY o.appid`,
     )
-    .all(steamId, settings.playtimeThresholdMinutes) as {
+    .all(...(filters.shot ? [steamId, SHOT.minMinutes, SHOT.maxMinutes, now - SHOT.idleDays * DAY] : [steamId, settings.playtimeThresholdMinutes])) as {
     appid: number;
     name: string;
     type: string | null;
@@ -435,6 +444,7 @@ function recordPick(db: Db, steamId: string, appid: number, filters: SpinFilters
     ...(filters.seed ? { seed: filters.seed } : {}),
     ...(filters.taste ? { taste: true } : {}),
     ...(filters.bracket ? { bracket: filters.bracket } : {}),
+    ...(filters.shot ? { shot: true } : {}),
   };
   const res = db
     .prepare("INSERT INTO picks (steamid, appid, picked_at, playtime_at_pick, filters_json) VALUES (?, ?, ?, ?, ?)")

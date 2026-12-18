@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { Link, useLocation } from "../router";
 import { loadLibrary } from "./Library";
+import { renderTierImage } from "../tierImage";
 import { answer, placeBefore, probe, questionsLeft, startSearch, tierChoices, undo, type Search } from "../quickRank";
 
 /**
@@ -66,6 +67,7 @@ export function TiersPage() {
   const [openTier, setOpenTier] = useState<Tier | null>(null);
   /** Games queued for this-or-that ranking, or null when it isn't open. */
   const [quick, setQuick] = useState<number[] | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadTiers = () =>
@@ -181,6 +183,9 @@ export function TiersPage() {
           >
             Quick rank{quickQueue.length ? ` (${quickQueue.length.toLocaleString()})` : ""}
           </button>
+          <button className="secondary" onClick={() => setSharing(true)} disabled={!ranked}>
+            Share image
+          </button>
         </div>
         {error && <p className="bad">{error}</p>}
         <div className="tier-rows">
@@ -258,6 +263,7 @@ export function TiersPage() {
           onClose={() => setPicker(null)}
         />
       )}
+      {sharing && <ShareImage byTier={byTier} onClose={() => setSharing(false)} />}
       {quick && (
         <QuickRank
           queue={quick}
@@ -587,6 +593,104 @@ function PickerModal({
           {current ? "Re-rank" : "Rank"} it by comparing with games you've ranked
         </button>
       </p>
+    </Modal>
+  );
+}
+
+// --- Share image ---
+
+type ShareSize = "top" | "all";
+
+/** The tier list as a picture: preview, then download, copy or share. */
+function ShareImage({ byTier, onClose }: { byTier: Map<Tier, LibraryGame[]>; onClose: () => void }) {
+  const [size, setSize] = useState<ShareSize>("top");
+  const [withNever, setWithNever] = useState(true);
+  const [png, setPng] = useState<{ url: string; blob: Blob } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const TOP = 10;
+
+  useEffect(() => {
+    let cancelled = false;
+    setPng(null);
+    // Never again only when asked for and not empty; S to F always, even empty, like a real board.
+    const rows = TIERS.filter((t) => t.id !== "never" || (withNever && (byTier.get("never")?.length ?? 0) > 0)).map((t) => {
+      const games = byTier.get(t.id) ?? [];
+      const shown = size === "top" ? games.slice(0, TOP) : games;
+      return {
+        label: t.label,
+        color: t.color,
+        ink: t.ink,
+        total: games.length,
+        games: shown.map((g) => ({ name: g.name, src: imageUrl(g.appid, "capsule", g.img.capsule) })),
+      };
+    });
+    const total = TIERS.reduce((n, t) => n + (byTier.get(t.id)?.length ?? 0), 0);
+    const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+    renderTierImage(rows, {
+      title: "My tier list",
+      subtitle: `${total.toLocaleString()} games ranked${size === "top" ? ` · top ${TOP} of each tier` : ""} · ${date}`,
+      columns: size === "top" ? TOP + 1 : 12,
+    }).then((canvas) =>
+      canvas.toBlob((blob) => {
+        if (!blob || cancelled) return;
+        setPng({ url: URL.createObjectURL(blob), blob });
+      }, "image/png"),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [size, withNever, byTier]);
+  // Each preview's object URL is freed when the next replaces it, or on close.
+  useEffect(
+    () => () => {
+      if (png) URL.revokeObjectURL(png.url);
+    },
+    [png],
+  );
+
+  const file = png ? new File([png.blob], "tier-list.png", { type: "image/png" }) : null;
+  const canShare = !!file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] });
+  const copy = async () => {
+    if (!png) return;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png.blob })]);
+      setNote("Copied. Paste it into a chat.");
+    } catch {
+      setNote("This browser won't copy images; use Download instead.");
+    }
+  };
+  return (
+    <Modal title="Share your tier list" onClose={onClose} wide>
+      <div className="share-options">
+        <div className="segmented small" role="group" aria-label="How much">
+          <button className={size === "top" ? "on" : ""} onClick={() => setSize("top")}>
+            Top {TOP} of each tier
+          </button>
+          <button className={size === "all" ? "on" : ""} onClick={() => setSize("all")}>
+            Every ranked game
+          </button>
+        </div>
+        <label>
+          <input type="checkbox" checked={withNever} onChange={(e) => setWithNever(e.target.checked)} /> Include Never again
+        </label>
+      </div>
+      <div className="share-preview">{png ? <img src={png.url} alt="Your tier list as an image" /> : <p className="muted">Drawing…</p>}</div>
+      <div className="share-actions">
+        <a className={`button${png ? "" : " disabled"}`} href={png?.url} download="tier-list.png" aria-disabled={!png}>
+          Download PNG
+        </a>
+        {typeof ClipboardItem !== "undefined" && (
+          <button className="secondary" onClick={() => void copy()} disabled={!png}>
+            Copy image
+          </button>
+        )}
+        {canShare && (
+          <button className="secondary" onClick={() => void navigator.share({ files: [file!], title: "My tier list" }).catch(() => {})}>
+            Share…
+          </button>
+        )}
+        {note && <span className="muted small">{note}</span>}
+      </div>
     </Modal>
   );
 }

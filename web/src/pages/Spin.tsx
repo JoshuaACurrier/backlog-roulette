@@ -59,13 +59,17 @@ function usePref(key: string): [boolean, (on: boolean) => void] {
   ];
 }
 
+/** The collection select's value for the "give it another shot" pool (see /stats). */
+const SHOT_COL = "_shot";
+
 export function SpinPage() {
   const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "", taste: localStorage.getItem(TASTE_KEY) ?? "0" });
   const filters: SpinFilters = useMemo(
     () => ({
       tags: q.tags ? q.tags.split(",").map(Number).filter(Boolean) : [],
       tagMode: q.mode === "all" ? "all" : "any",
-      collection: q.col || undefined,
+      collection: q.col && q.col !== SHOT_COL ? q.col : undefined,
+      shot: q.col === SHOT_COL,
       includeHidden: q.hidden === "1",
       excludeVr: q.vr === "1",
       deck: q.deck === "verified" || q.deck === "playable" ? (q.deck as DeckFilter) : undefined,
@@ -102,6 +106,7 @@ export function SpinPage() {
     ...(filters.includeHidden ? { includeHidden: "1" } : {}),
     ...(filters.excludeVr ? { excludeVr: "1" } : {}),
     ...(filters.deck ? { deck: filters.deck } : {}),
+    ...(filters.shot ? { shot: "1" } : {}),
   }).toString();
   const refreshPool = () => getJson<PoolInfo>(`/api/pool?${poolQuery}`).then(setPool, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -204,6 +209,7 @@ export function SpinPage() {
         <div className="spin-filters">
           <select value={q.col} onChange={(e) => setQ({ col: e.target.value })} aria-label="Collection" disabled={busy}>
             <option value="">From the whole backlog</option>
+            <option value={SHOT_COL}>Give it another shot (1–3 h, idle a year)</option>
             {collections
               .filter((c) => c.id !== "hidden")
               .map((c) => (

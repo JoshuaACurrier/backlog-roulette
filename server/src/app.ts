@@ -31,6 +31,7 @@ import {
   type SpinFilters,
 } from "./randomizer.js";
 import { snapshotSummary } from "./stats.js";
+import { statsReport } from "./report.js";
 import { MIN_RANKED, rankedCount, TasteError } from "./taste.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { AchievementsError, AchievementStore } from "./achievements.js";
@@ -40,7 +41,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.8.1";
+const VERSION = "0.9.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -228,6 +229,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       deck: DECK_FILTERS.includes(raw.deck as DeckFilter) ? (raw.deck as DeckFilter) : undefined,
       seed: typeof raw.seed === "string" && raw.seed.trim() ? raw.seed.slice(0, 200) : undefined,
       taste: flag(raw.taste),
+      shot: flag(raw.shot),
     };
   };
   const flag = (v: unknown) => v === true || v === "1" || v === "true";
@@ -292,6 +294,12 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     }
     if (!result) return reply.code(409).send({ error: "No games match these filters" });
     return result;
+  });
+
+  app.get("/api/stats", async (_req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    return statsReport(db, steamId);
   });
 
   /** Bracket night: games for a bracket now; the winner is recorded as a pick when it's decided. */

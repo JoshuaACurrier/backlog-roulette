@@ -179,6 +179,17 @@ Checks:
 
 **Check after deploy:** health shows 0.8.0; `/api/pool` includes `taste` with the real ranked count (118). The rest is Josh in the browser: a taste-weighted spin, a bracket, and a few Quick rank answers.
 
+## v0.9: share image and stats
+
+**Status:** built (v0.9.0, no schema change).
+
+- **Share image** on the tier list: a canvas PNG of the board, top 10 of each tier or every ranked game, optionally with Never again. Download, copy to the clipboard, or the system share sheet.
+- **Stats page** (`/stats`, `GET /api/stats`): see DESIGN.md.
+- **Give it another shot:** an option in the spin panel's collection list, and a "Spin from these" link on the Stats page (`/spin?col=_shot`).
+- The daily snapshot's "unplayed" now counts only games (not DLC or tools), matching the library totals.
+
+**Check after deploy:** health shows 0.9.0; `/api/stats` returns totals matching the library (1,698 owned) and a `backlogTrend` with the days recorded so far; `/api/pool?shot=1` returns about 150 games.
+
 ## Environment variables added by this plan
 
 | Variable | Default | Purpose |

@@ -188,6 +188,8 @@ export interface SpinFilters {
   deck?: DeckFilter;
   seed?: string;
   taste?: boolean;
+  /** Played 1–3 hours, untouched for a year: the "give it another shot" pool. */
+  shot?: boolean;
   bracket?: number;
 }
 

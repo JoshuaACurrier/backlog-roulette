@@ -431,3 +431,30 @@ test("bracket: distinct pool games, a power of two, seeded brackets repeat, and 
   assert.equal((await app.inject({ method: "POST", url: "/api/bracket/winner", payload: { appid: "x" } })).statusCode, 400);
   await app.close();
 });
+
+test("pool: give it another shot takes games played 1-3 hours and idle a year, with the usual exclusions", async () => {
+  const db = fixture();
+  const set = db.prepare("UPDATE owned_games SET playtime_minutes = ?, last_played = ? WHERE appid = ?");
+  const old = NOW - 400 * DAY;
+  set.run(90, old, 1); // in
+  set.run(60, null, 7); // in: never-recorded date counts as long ago
+  set.run(180, old, 8); // in: edge of the range
+  set.run(90, NOW - 30 * DAY, 4); // played last month
+  set.run(59, old, 5); // too short
+  set.run(181, old, 6); // too long
+  set.run(120, old, 2); // Hidden
+  set.run(120, old, 3); // in a "Completed" collection
+  set.run(120, old, 11); // DLC
+  assert.deepEqual(ids(db, { shot: true }), [1, 7, 8]);
+  assert.deepEqual(ids(db, { shot: true, tags: [1667] }), [1, 7], "other filters still apply");
+  assert.ok(!ids(db).includes(1), "the normal pool is still unplayed games only");
+
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  // The route uses the real clock, so compare with the pool at the real time.
+  const live = ids(db, { shot: true }, Math.floor(Date.now() / 1000));
+  assert.equal((await app.inject({ url: "/api/pool?shot=1" })).json().count, live.length);
+  const s = await app.inject({ method: "POST", url: "/api/spin", payload: { shot: true } });
+  assert.ok(live.includes(s.json().game.appid));
+  assert.deepEqual(history(db, STEAM_ID)[0].filters, { shot: true });
+  await app.close();
+});
