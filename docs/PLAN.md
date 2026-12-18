@@ -192,7 +192,7 @@ Checks:
 
 ## v1.0: Wrapped
 
-**Status:** built (v1.0.0, no schema change). The last release requested after v0.6.
+**Status:** released 18 December 2026 (v1.0.0, image `sha-f1a49fc`, no schema change). The last release requested after v0.6. Deployed and checked: the first achievements run fetched 189 of 192 games in about 5 minutes, with no errors in the logs.
 
 - **Wrapped** (`/wrapped`, `GET /api/wrapped`): see DESIGN.md.
 - **New background job, `achievements`:** runs after store-items in every sync. The first run after the upgrade fetches achievements for every game played since 1 January 2025: three Steam requests per game, 1.5 s apart, a few minutes in all. After that it only refetches games played since their last fetch.

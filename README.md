@@ -2,7 +2,7 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: v1.0, complete.** A personal project that runs every day on a home server. It was called done at v0.6, then a second round of features took it to v1.0; ideas that were dropped are under [Not built](#not-built).
+> **Status: v1.0, released 18 December 2026.** A personal project that runs every day on a home server. Everything on the roadmap is built and deployed; ideas that were dropped are under [Not built](#not-built). The v1.0 image is `ghcr.io/joshuaacurrier/backlog-roulette:sha-f1a49fc`, and the release notes are on the [v1.0.0 release](https://github.com/JoshuaACurrier/backlog-roulette/releases/tag/v1.0.0).
 
 > **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (90 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
@@ -116,9 +116,9 @@ The project was built in milestones over a few sessions of conversation with Cla
 - **v0.7** Daily snapshot, Steam Deck filter, reel sound and confetti, three-reel slot
 - **v0.8** Taste-weighted spins, bracket night, Quick rank (this or that)
 - **v0.9** Shareable tier list image, Stats page, give-it-another-shot spins
-- **v1.0** Wrapped
+- **v1.0** Wrapped, and background achievement fetching for it. Released 18 December 2026.
 
-A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
+A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. v1.0 went out the same way: backup, rollback image, deploy, then every check passed. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
 ### Not built
 
