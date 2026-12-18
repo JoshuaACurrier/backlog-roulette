@@ -1,0 +1,171 @@
+import type { Config } from "../config.js";
+import type { Db } from "../db.js";
+import { backupDatabase } from "../backup.js";
+import type { Notify } from "../notify.js";
+import { syncOwnedGames } from "./owned.js";
+import { crawlAppDetails, crawlStoreItems, refreshTagNames, type CrawlOptions } from "./store.js";
+
+export type JobName = "owned" | "tags" | "store-items" | "store-details" | "backup";
+
+export interface JobState {
+  name: string;
+  lastStartedAt: number | null;
+  lastOkAt: number | null;
+  lastError: string | null;
+  failingSince: number | null;
+  info: unknown;
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+
+export function jobStates(db: Db): JobState[] {
+  const rows = db.prepare("SELECT * FROM jobs ORDER BY name").all() as {
+    name: string;
+    last_started_at: number | null;
+    last_ok_at: number | null;
+    last_error: string | null;
+    failing_since: number | null;
+    info_json: string | null;
+  }[];
+  return rows.map((r) => ({
+    name: r.name,
+    lastStartedAt: r.last_started_at,
+    lastOkAt: r.last_ok_at,
+    lastError: r.last_error,
+    failingSince: r.failing_since,
+    info: r.info_json ? JSON.parse(r.info_json) : null,
+  }));
+}
+
+/**
+ * Runs named jobs and records how each went in the jobs table. A failure alerts once per
+ * failure streak, and the first success after it sends one recovery message. Aborts
+ * (shutdown) are passed through and not recorded as failures.
+ */
+export class JobRunner {
+  constructor(
+    private readonly db: Db,
+    private readonly notify: Notify,
+    private readonly log: (level: "info" | "warn", msg: string) => void = () => {},
+  ) {}
+
+  lastOk(name: JobName): number | null {
+    const row = this.db.prepare("SELECT last_ok_at FROM jobs WHERE name = ?").get(name) as { last_ok_at: number | null } | undefined;
+    return row?.last_ok_at ?? null;
+  }
+
+  async run<T>(name: JobName, fn: () => Promise<T> | T, signal?: AbortSignal): Promise<T | undefined> {
+    this.db
+      .prepare("INSERT INTO jobs (name, last_started_at) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET last_started_at = excluded.last_started_at")
+      .run(name, now());
+    try {
+      const result = await fn();
+      const prev = this.db.prepare("SELECT failing_since FROM jobs WHERE name = ?").get(name) as { failing_since: number | null };
+      this.db
+        .prepare("UPDATE jobs SET last_ok_at = ?, last_error = NULL, failing_since = NULL, info_json = ? WHERE name = ?")
+        .run(now(), result === undefined ? null : JSON.stringify(result), name);
+      this.log("info", `${name} finished: ${JSON.stringify(result ?? null)}`);
+      if (prev.failing_since) await this.notify(`Backlog Roulette: ${name} is working again.`);
+      return result;
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      const message = err instanceof Error ? err.message : String(err);
+      const prev = this.db.prepare("SELECT failing_since FROM jobs WHERE name = ?").get(name) as { failing_since: number | null };
+      this.db
+        .prepare("UPDATE jobs SET last_error = ?, failing_since = COALESCE(failing_since, ?) WHERE name = ?")
+        .run(message, now(), name);
+      this.log("warn", `${name} failed: ${message}`);
+      if (!prev.failing_since) await this.notify(`Backlog Roulette: ${name} failed: ${message}`);
+      return undefined;
+    }
+  }
+}
+
+/** Milliseconds from `from` until the next time the local clock reads hour:00. */
+export function msUntilHour(hour: number, from = new Date()): number {
+  const next = new Date(from);
+  next.setHours(hour, 0, 0, 0);
+  if (next <= from) next.setDate(next.getDate() + 1);
+  return next.getTime() - from.getTime();
+}
+
+/** The owned-games sync runs at startup when its last success is older than this. */
+const STARTUP_SYNC_AFTER = 20 * 60 * 60;
+
+/**
+ * Background work: the owned-games sync, the store crawls, and the nightly backup. One
+ * run at a time; stop() aborts it (and any request in flight) for a clean shutdown.
+ */
+export class Scheduler {
+  private readonly controller = new AbortController();
+  private current: Promise<void> | null = null;
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly db: Db,
+    private readonly config: Config,
+    private readonly jobs: JobRunner,
+    private readonly crawl: Omit<CrawlOptions, "signal"> = {},
+  ) {}
+
+  get running(): boolean {
+    return this.current !== null;
+  }
+
+  /** Startup run (sync if stale, resume crawls), then nightly at SYNC_HOUR. */
+  start(): void {
+    const last = this.jobs.lastOk("owned");
+    this.launch({ owned: !last || now() - last > STARTUP_SYNC_AFTER, backup: false });
+    this.scheduleNightly();
+  }
+
+  /** Starts a full sync unless one is running. Returns whether it started. */
+  trigger(): boolean {
+    if (this.current) return false;
+    this.launch({ owned: true, backup: false });
+    return true;
+  }
+
+  async stop(): Promise<void> {
+    clearTimeout(this.timer);
+    this.controller.abort(new Error("shutting down"));
+    await this.current;
+  }
+
+  private scheduleNightly(): void {
+    if (this.controller.signal.aborted) return;
+    this.timer = setTimeout(() => {
+      // A run still going at SYNC_HOUR (a long crawl) is left alone; tomorrow's will catch up.
+      if (!this.current) this.launch({ owned: true, backup: true });
+      this.scheduleNightly();
+    }, msUntilHour(this.config.syncHour));
+    this.timer.unref();
+  }
+
+  private launch(what: { owned: boolean; backup: boolean }): void {
+    this.current = this.pipeline(what)
+      .catch(() => {}) // aborted
+      .finally(() => {
+        this.current = null;
+      });
+  }
+
+  private async pipeline(what: { owned: boolean; backup: boolean }): Promise<void> {
+    const signal = this.controller.signal;
+    const { steamApiKey, steamId } = this.config;
+    const opts: CrawlOptions = { ...this.crawl, signal };
+    if (what.owned && steamApiKey && steamId) {
+      await this.jobs.run("owned", () => syncOwnedGames(this.db, steamApiKey, steamId, signal), signal);
+    }
+    await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
+    await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);
+    if (what.backup) {
+      await this.jobs.run(
+        "backup",
+        () => ({ file: backupDatabase(this.db, this.config.backupDir, this.config.backupKeep) }),
+        signal,
+      );
+    }
+    await this.jobs.run("store-details", () => crawlAppDetails(this.db, opts), signal);
+  }
+}

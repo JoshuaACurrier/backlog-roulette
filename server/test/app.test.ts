@@ -70,6 +70,30 @@ test("import is refused for another account and when no token is configured", as
   assert.equal(res.statusCode, 503);
 });
 
+test("sync status reports progress, and POST /api/sync starts at most one run", async () => {
+  const config = loadConfig({ STEAM_ID, STEAM_API_KEY: "k", DATA_DIR: "." });
+  let running = false;
+  const sync = {
+    get running() {
+      return running;
+    },
+    trigger() {
+      if (running) return false;
+      running = true;
+      return true;
+    },
+  };
+  const app = await buildApp(config, openDb(":memory:"), { webRoot: "does-not-exist", sync });
+  const status = (await app.inject({ method: "GET", url: "/api/sync/status" })).json();
+  assert.equal(status.running, false);
+  assert.deepEqual(status.library.storeItems, { done: 0, total: 0 });
+  assert.equal((await app.inject({ method: "POST", url: "/api/sync" })).statusCode, 202);
+  assert.equal((await app.inject({ method: "POST", url: "/api/sync" })).statusCode, 409);
+
+  const noSync = await makeApp();
+  assert.equal((await noSync.inject({ method: "POST", url: "/api/sync" })).statusCode, 503);
+});
+
 const TEAM = "example.cloudflareaccess.com";
 const AUD = "test-aud";
 

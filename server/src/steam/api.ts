@@ -1,7 +1,10 @@
 /**
- * Thin clients for the Steam Web API. Error messages never include the request URL's
- * query string, so the API key can't leak into logs.
+ * Thin clients for the Steam Web API and store. Error messages never include the request
+ * URL's query string, so the API key can't leak into logs or alerts.
  */
+
+/** How long one Steam request may take. */
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 export class SteamApiError extends Error {
   constructor(
@@ -9,20 +12,47 @@ export class SteamApiError extends Error {
     public readonly status: number,
     detail = "",
   ) {
-    super(`Steam API ${endpoint} failed with HTTP ${status}${detail ? `: ${detail}` : ""}`);
+    super(`Steam ${endpoint} failed with HTTP ${status}${detail ? `: ${detail}` : ""}`);
+  }
+
+  /** Steam answers too many requests with 429, and the store sometimes with 403. */
+  get rateLimited(): boolean {
+    return this.status === 429;
   }
 }
 
-async function getJson(endpoint: string, params: Record<string, string>): Promise<unknown> {
-  const url = new URL(`https://api.steampowered.com/${endpoint}`);
+/** Combines the caller's signal (shutdown) with the per-request timeout. */
+function requestSignal(signal?: AbortSignal): AbortSignal {
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
+async function getJson(
+  base: string,
+  endpoint: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const url = new URL(`${base}/${endpoint}`);
   url.search = new URLSearchParams(params).toString();
-  const res = await fetch(url, { headers: { accept: "application/json" } });
+  let res: Response;
+  try {
+    res = await fetch(url, { headers: { accept: "application/json" }, signal: requestSignal(signal) });
+  } catch (err) {
+    // Rethrow aborts as they are; anything else loses the URL (fetch errors can carry it).
+    if (signal?.aborted) throw signal.reason;
+    const name = (err as Error).name;
+    throw new SteamApiError(endpoint, 0, name === "TimeoutError" ? "timed out" : "network error");
+  }
   if (!res.ok) {
-    const hint = res.status === 403 ? "check STEAM_API_KEY" : res.status === 429 ? "rate limited" : "";
+    const hint = res.status === 403 ? "forbidden (bad STEAM_API_KEY, or the store is rate limiting)" : res.status === 429 ? "rate limited" : "";
     throw new SteamApiError(endpoint, res.status, hint);
   }
   return res.json();
 }
+
+const API = "https://api.steampowered.com";
+const STORE = "https://store.steampowered.com";
 
 export interface OwnedGame {
   appid: number;
@@ -38,14 +68,19 @@ export interface OwnedGame {
  * Every game the account owns. Needs the profile's "Game details" privacy setting to be
  * public; a private profile returns an empty response, which we report as an error.
  */
-export async function getOwnedGames(apiKey: string, steamId: string): Promise<OwnedGame[]> {
-  const body = (await getJson("IPlayerService/GetOwnedGames/v1/", {
-    key: apiKey,
-    steamid: steamId,
-    include_appinfo: "1",
-    include_played_free_games: "1",
-    format: "json",
-  })) as { response?: { game_count?: number; games?: OwnedGame[] } };
+export async function getOwnedGames(apiKey: string, steamId: string, signal?: AbortSignal): Promise<OwnedGame[]> {
+  const body = (await getJson(
+    API,
+    "IPlayerService/GetOwnedGames/v1/",
+    {
+      key: apiKey,
+      steamid: steamId,
+      include_appinfo: "1",
+      include_played_free_games: "1",
+      format: "json",
+    },
+    signal,
+  )) as { response?: { game_count?: number; games?: OwnedGame[] } };
   const response = body.response ?? {};
   if (response.games === undefined && response.game_count === undefined) {
     throw new Error(
@@ -55,34 +90,111 @@ export async function getOwnedGames(apiKey: string, steamId: string): Promise<Ow
   return response.games ?? [];
 }
 
+/**
+ * Store item types (IStoreBrowseService `type`), named from what owned apps of each type
+ * turned out to be. Unlisted ones are stored as "type-<n>". Apps the store no longer
+ * lists have no type at all.
+ */
+export const STORE_TYPES: Record<number, string> = {
+  0: "game",
+  1: "demo", // trials
+  2: "mod", // e.g. Portal Stories: VR; playable games
+  4: "dlc",
+  6: "software", // RPG Maker, Wallpaper Engine, Aseprite
+  11: "music", // soundtracks
+  12: "playtest", // playtests, public test servers
+  14: "game", // seen only on games with an older store listing (Civilization IV, NWN2)
+};
+
+/** Types that count as something to play; null (delisted) counts too. */
+export const PLAYABLE_TYPES = ["game", "mod"];
+
 export interface StoreItem {
   appid?: number;
   id?: number;
-  name?: string;
-  type?: number;
+  /** 1 when the store knows the item; delisted apps come back without it. */
   success?: number;
+  name?: string;
+  /** 0 game, 4 DLC, 11 soundtrack, ... */
+  type?: number;
   tagids?: number[];
   tags?: { tagid: number; weight: number }[];
+  categories?: {
+    supported_player_categoryids?: number[];
+    feature_categoryids?: number[];
+    controller_categoryids?: number[];
+  };
   basic_info?: {
     short_description?: string;
     publishers?: { name: string }[];
     developers?: { name: string }[];
+    franchises?: { name: string }[];
   };
+  assets?: Record<string, string | number> & { asset_url_format?: string };
+  release?: { steam_release_date?: number; original_release_date?: number };
+  [key: string]: unknown;
+}
+
+/** Most apps one GetItems call should ask for. */
+export const STORE_ITEMS_BATCH = 50;
+
+/**
+ * Batched store data (type, tags, categories, basic info, assets, release date) from the
+ * store's own browse service. Undocumented by Valve but used by the Steam store itself;
+ * no API key needed.
+ */
+export async function getStoreItems(appids: number[], signal?: AbortSignal, countryCode = "US"): Promise<StoreItem[]> {
+  const input = {
+    ids: appids.map((appid) => ({ appid })),
+    context: { language: "english", country_code: countryCode },
+    data_request: {
+      include_tag_count: 20,
+      include_basic_info: true,
+      include_assets: true,
+      include_release: true,
+      include_categories: true,
+    },
+  };
+  const body = (await getJson(API, "IStoreBrowseService/GetItems/v1/", { input_json: JSON.stringify(input) }, signal)) as {
+    response?: { store_items?: StoreItem[] };
+  };
+  return body.response?.store_items ?? [];
+}
+
+/** All store tag IDs and their English names. */
+export async function getTagList(signal?: AbortSignal): Promise<{ tagid: number; name: string }[]> {
+  const body = (await getJson(API, "IStoreService/GetTagList/v1/", { language: "english" }, signal)) as {
+    response?: { tags?: { tagid: number; name: string }[] };
+  };
+  return body.response?.tags ?? [];
+}
+
+export interface AppDetails {
+  type?: string;
+  name?: string;
+  short_description?: string;
+  about_the_game?: string;
+  developers?: string[];
+  publishers?: string[];
+  genres?: { id: string; description: string }[];
+  categories?: { id: number; description: string }[];
+  screenshots?: { id: number; path_thumbnail: string; path_full: string }[];
+  release_date?: { coming_soon: boolean; date: string };
+  metacritic?: { score: number; url?: string };
+  website?: string | null;
+  achievements?: { total?: number };
   [key: string]: unknown;
 }
 
 /**
- * Batched store data (tags, basic info) from the store's own browse service. Undocumented
- * by Valve but used by the Steam store itself; no API key needed.
+ * The store page's details for one app. Rate limited by Valve to roughly 200 requests per
+ * 5 minutes; crawl slowly. Returns null when the store has no page for the app.
  */
-export async function getStoreItems(appids: number[], countryCode = "US"): Promise<StoreItem[]> {
-  const input = {
-    ids: appids.map((appid) => ({ appid })),
-    context: { language: "english", country_code: countryCode },
-    data_request: { include_tag_count: 20, include_basic_info: true },
-  };
-  const body = (await getJson("IStoreBrowseService/GetItems/v1/", {
-    input_json: JSON.stringify(input),
-  })) as { response?: { store_items?: StoreItem[] } };
-  return body.response?.store_items ?? [];
+export async function getAppDetails(appid: number, signal?: AbortSignal, countryCode = "US"): Promise<AppDetails | null> {
+  const body = (await getJson(STORE, "api/appdetails", { appids: String(appid), l: "english", cc: countryCode }, signal)) as Record<
+    string,
+    { success?: boolean; data?: AppDetails } | undefined
+  > | null;
+  const entry = body?.[String(appid)];
+  return entry?.success && entry.data ? entry.data : null;
 }

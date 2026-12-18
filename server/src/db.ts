@@ -69,6 +69,27 @@ CREATE TABLE IF NOT EXISTS settings (
   PRIMARY KEY (steamid, key)
 );
 `,
+  // 2: store data from IStoreBrowseService/GetItems (items_*), tag names, background job state.
+  // apps.store_json / store_fetched_at now hold the slower appdetails page data.
+  `
+ALTER TABLE apps ADD COLUMN items_json TEXT;
+ALTER TABLE apps ADD COLUMN items_fetched_at INTEGER;
+ALTER TABLE apps ADD COLUMN category_ids_json TEXT;
+
+CREATE TABLE tags (
+  tagid INTEGER PRIMARY KEY,
+  name  TEXT NOT NULL
+);
+
+CREATE TABLE jobs (
+  name            TEXT PRIMARY KEY,
+  last_started_at INTEGER,
+  last_ok_at      INTEGER,
+  last_error      TEXT,
+  failing_since   INTEGER,
+  info_json       TEXT
+);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -134,37 +155,4 @@ export function replaceCollections(db: Db, steamId: string, collections: SteamCo
     db.exec("ROLLBACK");
     throw err;
   }
-}
-
-export interface CollectionSummary {
-  id: string;
-  name: string;
-  kind: string;
-  /** Games in a manual collection; null for a dynamic one until it can be evaluated (M1). */
-  count: number | null;
-  importedAt: number;
-}
-
-export function listCollections(db: Db, steamId: string): CollectionSummary[] {
-  const rows = db
-    .prepare(
-      `SELECT id, name, kind, added_json, removed_json, imported_at
-       FROM collections WHERE steamid = ? ORDER BY name COLLATE NOCASE`,
-    )
-    .all(steamId) as {
-    id: string;
-    name: string;
-    kind: string;
-    added_json: string;
-    removed_json: string;
-    imported_at: number;
-  }[];
-  return rows.map((r) => {
-    let count: number | null = null;
-    if (r.kind !== "dynamic") {
-      const removed = new Set(JSON.parse(r.removed_json) as number[]);
-      count = new Set((JSON.parse(r.added_json) as number[]).filter((id) => !removed.has(id))).size;
-    }
-    return { id: r.id, name: r.name, kind: r.kind, count, importedAt: r.imported_at };
-  });
 }

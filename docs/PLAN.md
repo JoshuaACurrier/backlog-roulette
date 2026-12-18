@@ -60,8 +60,8 @@ Checks:
    - Games no longer returned are removed, but only after a successful, non-empty response.
    - It runs at startup when the last sync is over 20 hours old, nightly at `SYNC_HOUR` (default 4, container-local time), and on `POST /api/sync`.
 2. **Store crawl:** a restart-safe queue made of the apps whose store data is missing or over 30 days old.
-   - Fast pass: `IStoreBrowseService/GetItems` in batches of 50, for type, tag IDs, basic info and asset paths.
-   - Slow pass: `appdetails` at about 1 request every 1.5 s, for description, screenshots, genres and categories. A 429 backs off for 5 minutes. A first crawl of ~1.7k apps takes about 45 minutes.
+   - Fast pass: `IStoreBrowseService/GetItems` in batches of 50, for type, tag IDs, **category IDs**, basic info, asset paths and release date. Everything the pool and the dynamic collections need comes from here, about 40 s for 1.7k apps.
+   - Slow pass: `appdetails` at about 1 request every 1.5 s, for description, screenshots and genres; games and mods only, unplayed first. A 429 backs off for 5 minutes, up to 6 times a run. A first crawl of ~1.7k apps takes about 45 minutes.
    - Tag names from `IStoreService/GetTagList`, stored in a `tags` table.
    - Each batch is written in one transaction. Every outbound fetch gets `AbortSignal.any([shutdownSignal, AbortSignal.timeout(15_000)])`, so SIGTERM cancels requests in flight at once rather than waiting out the timeout, and the current batch rolls back. The reference server also sets `stop_grace_period: 30s` as a safety net.
 3. **Dynamic collections:** evaluated on the server from `filterSpec`.
@@ -76,6 +76,18 @@ Checks:
 5. **Alerts (optional).** If `NOTIFY_URL` is set, POST a plain-text body when a sync, crawl or backup fails: once per failure streak, plus one recovery message.
 6. **Status.** `GET /api/sync/status` returns the last owned-games sync, crawl progress (done/total), the last error and the last backup. The home page shows it.
 7. **Tests:** mocked `fetch` with made-up fixtures, covering a private-profile empty response, 429 backoff, an abort partway through a batch, and dynamic evaluation for each group type.
+
+**Status:** built on the dev PC. Against the real library, the owned sync took 0.4 s, the fast crawl 39 s, and all 12 dynamic collections evaluate. Still open: compare these counts with the Steam client (Hidden left out) to confirm the feature mapping and `bAcceptUnion`:
+
+| Collection | Filter | All-of | Any-of |
+|---|---|---|---|
+| Multiplayer | features 8, 9 | 446 | 678 |
+| Horror Multiplayer | features 8, 9 + 2 tags | 31 | 89 |
+| Cooperative | feature 9 | 447 | |
+| Single player | feature 7 | 1534 | |
+| VR | feature 3 | 103 | |
+| Workshop | feature 5 | 166 | |
+| Unplayed | play state 4, 154 removed | 594 | |
 
 **Check:**
 

@@ -8,12 +8,14 @@ The Steam client keeps collections in
 - **File shape:** a JSON array of `[key, entry]` pairs. Collections are the keys `user-collections.<id>`; `entry.value` is a JSON string `{ id, name, added: appid[], removed: appid[], filterSpec? }`. Deleted collections have `entry.is_deleted: true`.
 - **Built-ins:** `favorite` (Favorites) and `hidden` (Hidden).
 - **Manual collections** list their games in `added`.
-- **Dynamic collections** have a `filterSpec` with `filterGroups[].rgOptions`. Groups seen so far:
+- **Dynamic collections** have a `filterSpec`: `{ nFormatVersion: 2, strSearchText, filterGroups }`, where `filterGroups` is 9 groups of `{ rgOptions: number[], bAcceptUnion: boolean }`. Groups with no options don't filter. Groups seen so far:
   - group 1: play state (`4` = unplayed);
-  - group 2: store categories (`9` = Co-op);
-  - group 4: user tag IDs (`1625` = Platformer).
+  - group 2: features. These are the Steam client's own IDs, not store category IDs: 3 VR, 5 Workshop, 7 Single-player, 8 Multi-player, 9 Co-op. `server/src/steam/dynamic.ts` maps each one to the store categories it covers. The mapping is inferred, not confirmed by Valve;
+  - group 4: store tag IDs (`1625` = Platformer). These are the same IDs the store browse API returns.
 
-  These are the same tag IDs the store browse API returns, so dynamic collections can be evaluated on the server. `added`/`removed` are manual overrides on top of the filter.
+  So dynamic collections can be evaluated on the server. `added`/`removed` are manual overrides on top of the filter. An unknown group or option makes a collection "can't evaluate" rather than guessed.
+- **`bAcceptUnion`** is read as `true` = any of the options, `false` = all of them. This is not confirmed yet. On a real library, "Multiplayer" (features 8 and 9, `false`) counts 446 games under the all-of reading and 678 under any-of, so comparing with the Steam client's count settles it.
+- The Steam client leaves Hidden games out of other collections, so dynamic counts leave them out too.
 - The folder name under `userdata` is the 32-bit account ID; SteamID64 = `76561197960265728 + accountId`.
 
 ## Data sources
@@ -21,12 +23,16 @@ The Steam client keeps collections in
 | Data | Source | Notes |
 |---|---|---|
 | Owned games, playtime, last played | `IPlayerService/GetOwnedGames/v1` | Key + SteamID64. Needs the profile's Game details to be public. |
-| Tags (IDs), basic info, assets | `IStoreBrowseService/GetItems/v1` | Batched, no key. Verified in M0 (`include_tag_count`, `include_basic_info`). |
+| Type, tags, categories, basic info, assets, release date | `IStoreBrowseService/GetItems/v1` | 50 apps a request, no key. `include_tag_count`, `include_basic_info`, `include_assets`, `include_release`, `include_categories`. A 1.7k-game library takes about 40 s. |
 | Tag names | `IStoreService/GetTagList/v1` | Cache it. |
-| Full store details (description, screenshots, genres, categories, type) | `store.steampowered.com/api/appdetails` | ~200 requests per 5 min. Crawl slowly, cache, refresh monthly. |
+| Store page (description, screenshots, genres, Metacritic) | `store.steampowered.com/api/appdetails` | ~200 requests per 5 min. Crawled at 1 request every 1.5 s, games and mods only, unplayed first; refreshed monthly. |
 | Achievements | `ISteamUserStats/GetPlayerAchievements`, `GetSchemaForGame`, `GetGlobalAchievementPercentagesForApp` | On demand when a game page opens; cache for a day. |
 | Artwork | Steam CDN (`header.jpg`, `library_600x900.jpg`, `library_hero.jpg`, `logo.png`) | Newer apps use hashed asset paths; take them from GetItems `assets` when the plain path 404s. |
 | Time to beat (optional) | HowLongToBeat | No official API; keep optional. |
+
+## Store item types
+
+GetItems `type`: 0 game, 1 demo/trial, 2 mod, 4 DLC, 6 software, 11 soundtrack, 12 playtest or test server, 14 game with an older store listing. Delisted apps have no type. The pool counts games, mods and delisted apps as playable (`PLAYABLE_TYPES`).
 
 ## Randomizer pool
 

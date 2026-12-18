@@ -2,7 +2,7 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: early (v0.1).** The server, the collections import and the data model are in place. The library view and the randomizer are being built; see [the roadmap](#roadmap).
+> **Status: early (v0.2).** The server syncs your library, store data and collections, including dynamic ones. The library view and the randomizer are being built; see [the roadmap](#roadmap).
 
 ## Features
 
@@ -70,6 +70,9 @@ All settings are environment variables; see [.env.example](.env.example).
 | `PORT`, `DATA_DIR` | Listen port (8080) and data folder (`./data`, `/data` in Docker) |
 | `HOST_PORT`, `BIND_ADDR` | Docker Compose only: host port (8080) and bind address (`127.0.0.1`) |
 | `TZ` | Container time zone for the nightly sync, e.g. `America/New_York` (default UTC) |
+| `SYNC_HOUR` | Local hour of the nightly sync and backup (default 4) |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Nightly database snapshots: folder (`<DATA_DIR>/backups`) and how many to keep (7) |
+| `NOTIFY_URL` | Optional: failure alerts are POSTed here as plain text (e.g. an ntfy topic URL) |
 
 **Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
 
@@ -87,7 +90,7 @@ npm run spike      # data check: run on the Steam PC, prints your collections an
 ## Roadmap
 
 - [x] **M0** Data check: collections parser, owned-games client, store tag lookup
-- [ ] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation
+- [x] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation, nightly backups, alerts. *Checking dynamic counts against the Steam client is still open.*
 - [ ] **M2** Library UI: grid and table, sort, filter, search, game page
 - [ ] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history
 - [ ] **M4** Achievements, How Long To Beat (optional), polish

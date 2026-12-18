@@ -4,13 +4,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Config } from "./config.js";
-import { listCollections, replaceCollections, type Db } from "./db.js";
+import { replaceCollections, type Db } from "./db.js";
+import { libraryProgress, listCollections } from "./library.js";
+import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.1.0";
+const VERSION = "0.2.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -23,6 +25,14 @@ export interface AppOptions {
   webRoot?: string;
   /** Replaces the Cloudflare Access key set (tests only). */
   accessKeys?: JWTVerifyGetKey;
+  /** Background sync; without it, POST /api/sync answers 503. */
+  sync?: SyncControl;
+}
+
+export interface SyncControl {
+  readonly running: boolean;
+  /** Starts a sync unless one is running; returns whether it started. */
+  trigger(): boolean;
 }
 
 /**
@@ -85,6 +95,25 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
   app.get("/api/collections", async (_req, reply) => {
     if (!config.steamId) return reply.code(503).send({ error: "Set STEAM_ID on the server" });
     return { collections: listCollections(db, config.steamId) };
+  });
+
+  app.get("/api/sync/status", async (_req, reply) => {
+    if (!config.steamId) return reply.code(503).send({ error: "Set STEAM_ID on the server" });
+    return {
+      running: opts.sync?.running ?? false,
+      jobs: jobStates(db),
+      library: libraryProgress(db, config.steamId),
+    };
+  });
+
+  /** Starts a sync now (owned games, then the store crawl). */
+  app.post("/api/sync", async (_req, reply) => {
+    if (!opts.sync) return reply.code(503).send({ error: "Background sync is not running" });
+    if (!config.steamApiKey || !config.steamId) {
+      return reply.code(503).send({ error: "Set STEAM_API_KEY and STEAM_ID on the server" });
+    }
+    const started = opts.sync.trigger();
+    return reply.code(started ? 202 : 409).send({ started, running: true });
   });
 
   const webRoot = opts.webRoot ?? path.resolve(here, "../web");

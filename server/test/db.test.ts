@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { listCollections, openDb, replaceCollections, SCHEMA_VERSION, schemaVersion } from "../src/db.js";
+import { openDb, replaceCollections, SCHEMA_VERSION, schemaVersion } from "../src/db.js";
+import { listCollections } from "../src/library.js";
 
 const STEAM_ID = "76561197960278073";
 

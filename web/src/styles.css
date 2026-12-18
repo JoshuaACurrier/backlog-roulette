@@ -97,3 +97,22 @@ h2 {
   opacity: 0.4;
   cursor: not-allowed;
 }
+
+.jobs {
+  margin-top: 14px;
+  font-size: 0.9rem;
+}
+
+.secondary {
+  margin-top: 14px;
+  padding: 8px 18px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
