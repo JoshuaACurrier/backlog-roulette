@@ -143,6 +143,8 @@ Checks:
 
 ## M4: achievements and polish
 
+**Status:** not built. The project was called complete at v0.5.1; these stay as ideas.
+
 - Achievements on the game page, fetched on demand and cached for a day.
 - How Long To Beat behind a flag, off by default. It has no official API.
 - Empty and error states for a private profile, a missing key, no collections yet, and a crawl still running.

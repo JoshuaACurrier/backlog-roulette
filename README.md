@@ -2,20 +2,24 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: v0.5.** Spin your backlog: the randomizer picks an unplayed game that isn't in a "done" or "never" collection, with tag and collection filters, an Exclude VR switch, an optional seed word, a reel, and a history. Rank what you've played on a drag-and-drop tier list. Browse the whole library as a grid or table with game pages and cached artwork. Next: achievements and polish; see [the roadmap](#roadmap).
+> **Status: complete (v0.5.1).** This is a finished personal project. It does what it set out to do and runs every day on a home server. Ideas that were never built are listed under [Not built](#not-built).
+
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (54 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
-- **Your whole Steam library** as a sortable, searchable grid or table, filtered by collection or tag. *(M2)*
-- **Game pages:** artwork, developer and publisher, description, tags, your playtime and achievements. *(M2–M4)*
-- **The randomizer.** *(M3)*
+- **Your whole Steam library** as a sortable, searchable grid or table, filtered by collection or tag. Artwork anywhere in the app opens that game's page.
+- **Game pages:** artwork, developer and publisher, description, tags, playtime, and a screenshot viewer with side arrows (and arrow keys or swipe).
+- **The randomizer.**
   - It picks from games you've never launched, minus the collections that mean "done" or "no thanks". Those are detected by name and can be edited.
-  - Hidden games are left out unless you turn them on.
+  - Hidden games are left out unless you turn them on. **Exclude VR** leaves out games that need a headset; games where VR is optional stay in.
   - Narrow it by tag ("a random Adventure game") or by collection ("next games").
-  - A slot-reel spin lands on the pick, and its artwork and details fill the screen.
+  - **Seed word:** type a word and it decides the spin instead of chance. The same word on the same pool always lands on the same game, and the reveal shows the hash and roll it came from.
+  - A slot reel runs past the pick and stops at a random point inside it, then the game's artwork and details fill the screen.
   - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**, and every pick is kept in a history.
+- **Tier list.** Rank games into S, A, B, C, F and Never again by dragging them from a searchable tray, or by clicking a game and choosing its tier, which also works on a phone. Each row shows its newest games, and a "+N" tile opens the whole tier. Never again games are never offered by the randomizer. Every game page has the same tier buttons.
 - **Steam collections, including dynamic ones**, synced from your PC by a small script.
-- **Self-hosted, single container, SQLite.** Optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
+- **Self-hosted, single container, SQLite.** Nightly backups, optional failure alerts, and an optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
 
 ## How it gets your data
 
@@ -24,7 +28,6 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 | Owned games, playtime | Steam Web API `IPlayerService/GetOwnedGames` (your API key) |
 | Store info, tags | Steam store APIs (cached in SQLite, refreshed monthly) |
 | Artwork | Steam CDN, cached on disk by the server (size-capped) |
-| Achievements | Steam Web API `ISteamUserStats` |
 | Collections | Steam stores these **only on your PC**, so `scripts/sync-collections.ps1` uploads them |
 
 It does not use SteamDB, which has no public API.
@@ -91,17 +94,26 @@ npm run typecheck
 npm run spike      # data check: run on the Steam PC, prints your collections and backlog size
 ```
 
-## Roadmap
+## How it was built
 
-- [x] **M0** Data check: collections parser, owned-games client, store tag lookup
-- [x] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation, nightly backups, alerts. *Checking dynamic counts against the Steam client is still open.*
-- [x] **M2** Library UI: grid and table, sort, filter, search, game page, on-disk artwork cache
-- [x] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history, settings
-- [x] **M3.5** Seed words for spins, Exclude VR, a reel that stops mid-strip, and the tier list (S, A, B, C, F, Never again)
-- [ ] **M4** Achievements, How Long To Beat (optional), polish
+The project was built in milestones over a few sessions of conversation with Claude Code:
 
-Build and deploy plan: [docs/PLAN.md](docs/PLAN.md). Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+- **M0** Data check: collections parser, owned-games client, store tag lookup
+- **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation, nightly backups, alerts
+- **M2** Library UI: grid and table, sort, filter, search, game pages, on-disk artwork cache
+- **M3** Randomizer: pool rules, tag picker, Include hidden, reel animation, reveal, history, settings
+- **M3.5** Seed words, Exclude VR, a reel that stops mid-strip, the tier list, artwork links, the screenshot viewer
+
+A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
+
+### Not built
+
+- Achievements on the game page, and How Long To Beat times (which have no official API).
+- Reordering games within a tier: tiers show newest first.
+- Checking the dynamic-collection counts against the Steam client. Two details of how Steam stores dynamic collections were inferred rather than documented; see [docs/DESIGN.md](docs/DESIGN.md).
+
+Pull requests are welcome, but this is a personal project and isn't actively developed.
 
 ## License
 
-[MIT](LICENSE). Not affiliated with Valve. Steam and the Steam logo are trademarks of Valve Corporation.
+[MIT](LICENSE): use it, change it and share it freely; it comes with no warranty. Not affiliated with Valve. Steam and the Steam logo are trademarks of Valve Corporation.
