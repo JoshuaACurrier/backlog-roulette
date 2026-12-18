@@ -117,6 +117,8 @@ Checks:
 
 ## M3: randomizer
 
+**Status:** built. On the real library, the default pool holds 621 games (647 with Hidden included). Tests cover 1,000 spins never returning an excluded game, Not tonight expiry and Never undo.
+
 - `GET/PUT /api/settings`: the excluded collections (defaulting to the auto-detected ones), the playtime threshold (default 0 minutes) and the "Not tonight" duration (default 7 days).
 - `GET /api/pool`: the pool size and tag counts for the current filters. The filters are tags (any of / all of), one collection and "include hidden".
 - The pool is owned games at or under the playtime threshold, minus excluded collections, minus Hidden (unless "include hidden" is on), minus non-games, minus "Never" and active "Not tonight" marks.

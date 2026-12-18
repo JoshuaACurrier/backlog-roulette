@@ -112,3 +112,78 @@ export function formatPlaytime(minutes: number): string {
 export function formatDate(seconds: number | null): string {
   return seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
 }
+
+// --- Randomizer (M3) ---
+
+export interface RandomizerSettings {
+  excludedCollectionIds: string[];
+  excludedCustomized: boolean;
+  playtimeThresholdMinutes: number;
+  notTonightDays: number;
+}
+
+export interface PoolInfo {
+  count: number;
+  tags: { id: number; name: string; count: number }[];
+  skippedExclusions: string[];
+}
+
+export interface SpinGame {
+  appid: number;
+  name: string;
+  img: { capsule: string | null; header: string | null; hero: string | null };
+}
+
+export interface SpinResult {
+  pickId: number;
+  game: SpinGame;
+  reel: SpinGame[];
+  poolSize: number;
+}
+
+export type Outcome = "play" | "reroll" | "not_tonight" | "never";
+
+export interface SpinFilters {
+  tags?: number[];
+  tagMode?: "any" | "all";
+  collection?: string;
+  includeHidden?: boolean;
+}
+
+export interface HistoryEntry {
+  id: number;
+  appid: number;
+  name: string;
+  pickedAt: number;
+  outcome: Outcome | null;
+  outcomeAt: number | null;
+  playtimeAtPick: number | null;
+  playtimeNow: number | null;
+  filters: SpinFilters | null;
+  img: { capsule: string | null; header: string | null };
+}
+
+export interface Mark {
+  appid: number;
+  name: string;
+  kind: "never" | "not_tonight";
+  until: number | null;
+}
+
+export const OUTCOME_LABELS: Record<Outcome, string> = {
+  play: "Played",
+  reroll: "Rerolled",
+  not_tonight: "Not tonight",
+  never: "Never",
+};
+
+export async function sendJson<T>(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+  return data;
+}

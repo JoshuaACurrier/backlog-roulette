@@ -1,4 +1,4 @@
-import Fastify, { type FastifyInstance } from "fastify";
+import Fastify, { type FastifyInstance, type FastifyReply } from "fastify";
 import fastifyStatic from "@fastify/static";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,13 +9,27 @@ import { gameDetail, libraryListing, libraryProgress, listCollections } from "./
 import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, type ImageKind } from "./images.js";
 import { getAppDetails } from "./steam/api.js";
 import { trimDetails } from "./sync/store.js";
+import {
+  activeMarks,
+  buildPool,
+  clearMark,
+  getSettings,
+  history,
+  OUTCOMES,
+  saveSettings,
+  setOutcome,
+  SettingsError,
+  spin,
+  type Outcome,
+  type SpinFilters,
+} from "./randomizer.js";
 import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -180,6 +194,105 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
         .send(fs.createReadStream(img.file));
     },
   );
+
+  // --- Randomizer (M3) ---
+
+  /** Spin filters from a query string (pool) or a JSON body (spin). */
+  const parseFilters = (input: Record<string, unknown> | undefined): SpinFilters => {
+    const raw = input ?? {};
+    const tagsIn = raw.tags;
+    const tags = (Array.isArray(tagsIn) ? tagsIn : typeof tagsIn === "string" ? tagsIn.split(",") : [])
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n > 0)
+      .slice(0, 20);
+    return {
+      tags,
+      tagMode: raw.tagMode === "all" ? "all" : "any",
+      collection: typeof raw.collection === "string" && raw.collection ? raw.collection : undefined,
+      includeHidden: raw.includeHidden === true || raw.includeHidden === "1" || raw.includeHidden === "true",
+    };
+  };
+
+  const needSteamId = (reply: FastifyReply) => {
+    if (!config.steamId) {
+      void reply.code(503).send({ error: "Set STEAM_ID on the server" });
+      return null;
+    }
+    return config.steamId;
+  };
+
+  app.get("/api/randomizer/settings", async (_req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    return getSettings(db, steamId);
+  });
+
+  app.put<{ Body: Record<string, unknown> }>("/api/randomizer/settings", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const body = req.body ?? {};
+    try {
+      return saveSettings(db, steamId, {
+        excludedCollectionIds: body.excludedCollectionIds as string[] | null | undefined,
+        playtimeThresholdMinutes: body.playtimeThresholdMinutes as number | undefined,
+        notTonightDays: body.notTonightDays as number | undefined,
+      });
+    } catch (err) {
+      if (err instanceof SettingsError) return reply.code(400).send({ error: err.message });
+      throw err;
+    }
+  });
+
+  /** Pool size and tag counts for the spin panel. */
+  app.get<{ Querystring: Record<string, string> }>("/api/pool", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const pool = buildPool(db, steamId, parseFilters(req.query));
+    const names = new Map((db.prepare("SELECT tagid, name FROM tags").all() as { tagid: number; name: string }[]).map((t) => [t.tagid, t.name]));
+    const tags = [...pool.tagCounts]
+      .filter(([id]) => names.has(id))
+      .sort((a, b) => b[1] - a[1] || names.get(a[0])!.localeCompare(names.get(b[0])!))
+      .map(([id, count]) => ({ id, name: names.get(id)!, count }));
+    return { count: pool.games.length, tags, skippedExclusions: pool.skippedExclusions };
+  });
+
+  app.post<{ Body: Record<string, unknown> }>("/api/spin", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const result = spin(db, steamId, parseFilters(req.body));
+    if (!result) return reply.code(409).send({ error: "No games match these filters" });
+    return result;
+  });
+
+  app.post<{ Params: { id: string }; Body: { outcome?: string } }>("/api/picks/:id/outcome", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const outcome = req.body?.outcome as Outcome;
+    if (!OUTCOMES.includes(outcome)) return reply.code(400).send({ error: `outcome must be one of ${OUTCOMES.join(", ")}` });
+    if (!setOutcome(db, steamId, Number(req.params.id), outcome)) return reply.code(404).send({ error: "No such pick" });
+    return { ok: true };
+  });
+
+  app.get<{ Querystring: { limit?: string; before?: string } }>("/api/picks", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const before = req.query.before ? Number(req.query.before) : undefined;
+    return { picks: history(db, steamId, Number(req.query.limit ?? 100) || 100, Number.isInteger(before) ? before : undefined) };
+  });
+
+  /** Games kept out by Never and Not tonight. */
+  app.get("/api/marks", async (_req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    return { marks: activeMarks(db, steamId) };
+  });
+
+  app.delete<{ Params: { appid: string } }>("/api/marks/:appid", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    if (!clearMark(db, steamId, Number(req.params.appid))) return reply.code(404).send({ error: "No mark for that game" });
+    return { ok: true };
+  });
 
   /** Starts a sync now (owned games, then the store crawl). */
   app.post("/api/sync", async (_req, reply) => {

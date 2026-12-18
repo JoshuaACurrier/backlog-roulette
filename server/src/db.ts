@@ -105,6 +105,12 @@ CREATE TABLE image_cache (
 );
 CREATE INDEX image_cache_lru ON image_cache (last_access);
 `,
+  // 4: randomizer history: what each spin was filtered by, and when its outcome was chosen.
+  `
+ALTER TABLE picks ADD COLUMN filters_json TEXT;
+ALTER TABLE picks ADD COLUMN outcome_at INTEGER;
+CREATE INDEX picks_by_time ON picks (steamid, picked_at);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

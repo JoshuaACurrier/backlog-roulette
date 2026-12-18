@@ -14,7 +14,7 @@ The Steam client keeps collections in
   - group 4: store tag IDs (`1625` = Platformer). These are the same IDs the store browse API returns.
 
   So dynamic collections can be evaluated on the server. `added`/`removed` are manual overrides on top of the filter. An unknown group or option makes a collection "can't evaluate" rather than guessed.
-- **`bAcceptUnion`** is read as `true` = any of the options, `false` = all of them. This is not confirmed yet. On a real library, "Multiplayer" (features 8 and 9, `false`) counts 446 games under the all-of reading and 678 under any-of, so comparing with the Steam client's count settles it.
+- **`bAcceptUnion`** is read as `true` = any of the options, `false` = all of them. The owner chose this reading over any-of (on their library, "Multiplayer" with features 8 and 9 counts 446 games all-of and 678 any-of). It hasn't been checked against the Steam client's counts.
 - The Steam client leaves Hidden games out of other collections, so dynamic counts leave them out too.
 - The folder name under `userdata` is the 32-bit account ID; SteamID64 = `76561197960265728 + accountId`.
 
@@ -35,6 +35,9 @@ The Steam client keeps collections in
 GetItems `type`: 0 game, 1 demo/trial, 2 mod, 4 DLC, 6 software, 11 soundtrack, 12 playtest or test server, 14 game with an older store listing. Delisted apps have no type. The pool counts games, mods and delisted apps as playable (`PLAYABLE_TYPES`).
 
 ## Randomizer pool
+
+Built in M3 (`server/src/randomizer.ts`). The server picks with `crypto.randomInt` and records every pick in `picks` (with the spin's filters). "Not tonight" and "Never" write `exclusions` rows: Not tonight with an `until`, Never without one. A later Not tonight never weakens an existing Never. Excluded collections default to the auto-detected list until the owner saves their own.
+
 
 1. Owned games with playtime ≤ a threshold (default 0 minutes; adjustable, because a 2-minute launch isn't "played").
 2. Minus games in excluded collections. By default these are Hidden, plus manual collections whose name reads as finished or ruled out (*Completed*, *Done*, *Never*, *Abandoned*, *Dropped*…); see `defaultExcludedCollectionIds`. Editable in Settings.
