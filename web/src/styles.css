@@ -1,0 +1,99 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e1116;
+  --panel: #171b22;
+  --line: #262c36;
+  --text: #e6e9ef;
+  --muted: #8b93a1;
+  --accent: #f5b83d;
+  --good: #5ccf8a;
+  --bad: #ef6b6b;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  display: grid;
+  gap: 20px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 2.4rem;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.tagline {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.status,
+.collections {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.collections li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 4px 0;
+}
+
+.good::before,
+.bad::before {
+  content: "● ";
+}
+.good::before {
+  color: var(--good);
+}
+.bad::before {
+  color: var(--bad);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.spin {
+  justify-self: center;
+  font-size: 1.3rem;
+  font-weight: 700;
+  padding: 14px 48px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: #1a1300;
+  cursor: pointer;
+}
+.spin:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

@@ -1,0 +1,14 @@
+services:
+  backlog-roulette:
+    build: .
+    image: backlog-roulette:latest
+    container_name: backlog-roulette
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    volumes:
+      - backlog-data:/data
+
+volumes:
+  backlog-data:

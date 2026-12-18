@@ -1,0 +1,92 @@
+# Backlog Roulette
+
+A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
+
+> **Status: early (v0.1).** The server, the collections import and the data model are in place. The library view and the randomizer are being built; see [the roadmap](#roadmap).
+
+## Features
+
+- **Your whole Steam library** as a sortable, searchable grid or table, filtered by collection or tag. *(M2)*
+- **Game pages:** artwork, developer and publisher, description, tags, your playtime and achievements. *(M2–M4)*
+- **The randomizer.** *(M3)*
+  - It picks from games you've never launched, minus the collections that mean "done" or "no thanks". Those are detected by name and can be edited.
+  - Hidden games are left out unless you turn them on.
+  - Narrow it by tag ("a random Adventure game") or by collection ("next games").
+  - A slot-reel spin lands on the pick, and its artwork and details fill the screen.
+  - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**, and every pick is kept in a history.
+- **Steam collections, including dynamic ones**, synced from your PC by a small script.
+- **Self-hosted, single container, SQLite.** Optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
+
+## How it gets your data
+
+| What | Where from |
+|---|---|
+| Owned games, playtime | Steam Web API `IPlayerService/GetOwnedGames` (your API key) |
+| Store info, tags, artwork | Steam store APIs and CDN (cached in SQLite) |
+| Achievements | Steam Web API `ISteamUserStats` |
+| Collections | Steam stores these **only on your PC**, so `scripts/sync-collections.ps1` uploads them |
+
+It does not use SteamDB, which has no public API.
+
+## Requirements
+
+- A Steam Web API key: <https://steamcommunity.com/dev/apikey>
+- Your SteamID64, and your Steam profile's **Game details** set to **Public**
+- Docker, or Node.js 22.13+ (it uses the built-in `node:sqlite`)
+
+## Quick start (Docker)
+
+```sh
+git clone https://github.com/JoshuaACurrier/backlog-roulette.git
+cd backlog-roulette
+cp .env.example .env    # fill in STEAM_API_KEY, STEAM_ID, SYNC_TOKEN
+docker compose up -d --build
+```
+
+Open `http://<server>:8080`.
+
+Then, on the Windows PC where Steam is installed, sync your collections. The first run saves the settings and adds an hourly scheduled task:
+
+```powershell
+.\scripts\sync-collections.ps1 -ServerUrl http://<server>:8080 -Token <SYNC_TOKEN> -Install
+```
+
+## Configuration
+
+All settings are environment variables; see [.env.example](.env.example).
+
+| Variable | Meaning |
+|---|---|
+| `STEAM_API_KEY` | Steam Web API key |
+| `STEAM_ID` | SteamID64 of the library owner |
+| `SYNC_TOKEN` | Secret the sync script sends; import is off when empty |
+| `AUTH_MODE` | `none` (default) or `cloudflare-access` |
+| `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Needed for `cloudflare-access` |
+| `PORT`, `DATA_DIR` | Listen port (8080) and data folder (`./data`, `/data` in Docker) |
+
+**Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
+
+## Development
+
+```sh
+npm install
+npm run dev        # API on :8080 (restarts on change)
+npm run dev:web    # Vite dev server on :5173, forwards /api to :8080
+npm test
+npm run typecheck
+npm run spike      # data check: run on the Steam PC, prints your collections and backlog size
+```
+
+## Roadmap
+
+- [x] **M0** Data check: collections parser, owned-games client, store tag lookup
+- [ ] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation
+- [ ] **M2** Library UI: grid and table, sort, filter, search, game page
+- [ ] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history
+- [ ] **M4** Achievements, How Long To Beat (optional), polish
+
+Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+
+## License
+
+[MIT](LICENSE). Not affiliated with Valve. Steam and the Steam logo are trademarks of Valve Corporation.

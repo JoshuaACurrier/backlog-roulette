@@ -1,0 +1,37 @@
+{
+  "name": "backlog-roulette",
+  "version": "0.1.0",
+  "description": "Self-hosted Steam library browser and backlog randomizer that knows your Steam collections.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "tsx watch server/src/index.ts",
+    "dev:web": "vite --config web/vite.config.ts",
+    "build": "vite build --config web/vite.config.ts && tsc -p server/tsconfig.json",
+    "start": "node dist/server/index.js",
+    "spike": "tsx scripts/spike.ts",
+    "test": "tsx --test server/test/*.test.ts",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p scripts/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^4.7.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^6.4.6"
+  },
+  "dependencies": {
+    "@fastify/static": "^11.0.0",
+    "dotenv": "^18.0.10",
+    "fastify": "^5.12.10",
+    "jose": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  }
+}
