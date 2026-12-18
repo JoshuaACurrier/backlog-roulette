@@ -1,0 +1,123 @@
+# Build and deploy plan
+
+The working plan from v0.1 to v1. The roadmap in the README tracks the same milestones; [DESIGN.md](DESIGN.md) holds the data-source notes. Each phase ends with checks that show it worked.
+
+## Reference deployment
+
+The plan targets this setup. Nothing in the code depends on it.
+
+- **Host:** a Linux x86_64 Docker host (Docker 29, Compose 5) with local ext4 storage. The SQLite database lives on local disk, never on NFS/CIFS. The repo's compose file uses a named volume. The reference server overrides it with a `./data:/data` bind mount, owned by uid/gid 1000 because the image runs as `USER node`, so the backup copy job has a stable path.
+- **Images:** built by GitHub Actions and pulled from GHCR. The host doesn't build them, because some hosts' AppArmor profiles break subprocess spawning inside `docker build`, and building also costs disk space.
+- **Public access:** a Cloudflare Tunnel hostname behind a Cloudflare Access application, with `AUTH_MODE=cloudflare-access`. The container port is bound to loopback only, for `cloudflared`.
+- **Collections sync:** the Steam PC posts over the LAN to a second, LAN-only listener on the host. It doesn't go through the tunnel, so the import route is never reachable from the internet. On the LAN listener, every route except `/api/health` and `/api/collections/import` still requires a valid Access token, so a browser there gets 401.
+- **Backups:** the app writes nightly SQLite snapshots into the data volume, and a host job copies them off-box.
+- **Time zone:** `TZ` is set on the container, and nightly jobs run at a local hour.
+
+## Phase 0: groundwork
+
+On the dev PC:
+
+1. Node 24 locally, matching CI and Docker. Align the README and `engines` on Node 24.
+2. `compose.yml` ports: `"${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:8080"`. Loopback is the default, and `BIND_ADDR=0.0.0.0` is the documented opt-in for plain LAN use.
+3. CI publishes `ghcr.io/joshuaacurrier/backlog-roulette:latest` and `:sha-<short>` (amd64) from `main` after typecheck, tests and build pass. The package is public.
+4. Auth tests: make the JWKS injectable, sign tokens with a local key, and assert that a forged signature, wrong `aud`, wrong `iss` and an expired token are all refused. A missing token returns 401 on every route except the two exemptions.
+5. Logging: Fastify `redact` for the `authorization` and `cf-access-jwt-assertion` headers. Outbound request URLs are never logged, and Steam errors already omit the query string.
+6. Schema migrations with `PRAGMA user_version`. Version 1 is the current schema.
+7. Tighten the auto-exclusion pattern. Drop `beat` and `played`, which catch "Beat 'em ups" and "To Be Played". Add test cases for both, plus "Completed Games", "Done With", "Never Play" and "never gonna play".
+8. Collection counts subtract `removed`. Dynamic collections show "dynamic" until M1 evaluates them.
+
+**Check:** `npm run typecheck && npm test && npm run build` passes locally and in CI, and the image appears in GHCR.
+
+## First deploy: prove the hardware path
+
+Deploy v0.1 plus Phase 0 before building features, so hosting problems surface early.
+
+Server stack: `compose.yml` and `.env` only, with no repo checkout. In the server compose:
+
+- `image: ghcr.io/joshuaacurrier/backlog-roulette:latest`
+- `ports`: the loopback port for the tunnel and the LAN-IP port for the sync
+- `environment: TZ=<area/city>`
+
+Server `.env`: `STEAM_API_KEY`, `STEAM_ID`, `SYNC_TOKEN`, `AUTH_MODE=cloudflare-access`, `CF_ACCESS_TEAM_DOMAIN`, and `CF_ACCESS_AUD` (the "Application Audience (AUD) Tag" on the Access application's overview page).
+
+Checks:
+
+- [ ] `docker compose pull && docker compose up -d`, and the container reports `healthy`.
+- [ ] The default AppArmor profile is enough: the server starts and the `node -e` healthcheck passes. Add `security_opt: [apparmor:unconfined]` only if one fails.
+- [ ] Through the tunnel: the Access login appears, then the app loads.
+- [ ] LAN listener: `curl http://<lan-ip>:<port>/` with no header returns 401, and with a made-up `Cf-Access-Jwt-Assertion` returns 403.
+- [ ] Loopback listener, on the host: `curl http://127.0.0.1:<port>/` returns 401.
+- [ ] Public hostname: `curl -sI https://<host>/` returns a 302 to the Access login, and a POST to `/api/collections/import` there also returns 302. The import only works over the LAN.
+- [ ] `/api/health` returns 200 on both listeners.
+- [ ] From the Steam PC: `Test-NetConnection <lan-ip> -Port <port>` succeeds, then `sync-collections.ps1 -ServerUrl http://<lan-ip>:<port> -Token <SYNC_TOKEN> -Install` uploads. The collections show in the app.
+- [ ] `docker compose logs | grep -F -e "$STEAM_API_KEY" -e "$SYNC_TOKEN"` finds nothing.
+- [ ] Restarting the container keeps the data.
+
+## M1: library sync
+
+1. **Owned games.**
+   - `GetOwnedGames` upserts `apps` (name) and `owned_games` (playtime, last played).
+   - Games no longer returned are removed, but only after a successful, non-empty response.
+   - It runs at startup when the last sync is over 20 hours old, nightly at `SYNC_HOUR` (default 4, container-local time), and on `POST /api/sync`.
+2. **Store crawl:** a restart-safe queue made of the apps whose store data is missing or over 30 days old.
+   - Fast pass: `IStoreBrowseService/GetItems` in batches of 50, for type, tag IDs, basic info and asset paths.
+   - Slow pass: `appdetails` at about 1 request every 1.5 s, for description, screenshots, genres and categories. A 429 backs off for 5 minutes. A first crawl of ~1.7k apps takes about 45 minutes.
+   - Tag names from `IStoreService/GetTagList`, stored in a `tags` table.
+   - Each batch is written in one transaction. Every outbound fetch gets `AbortSignal.any([shutdownSignal, AbortSignal.timeout(15_000)])`, so SIGTERM cancels requests in flight at once rather than waiting out the timeout, and the current batch rolls back. The reference server also sets `stop_grace_period: 30s` as a safety net.
+3. **Dynamic collections:** evaluated on the server from `filterSpec`.
+   - **File format:** 9 `filterGroups`, each with `rgOptions` and `bAcceptUnion`, plus `strSearchText`.
+   - **Group 1 (play state):** `4` means unplayed, evaluated from `owned_games`.
+   - **Group 4:** store tag IDs.
+   - **Group 2 (features):** the Steam client's own IDs. Observed so far: 3 VR, 5 Workshop, 7 Single-player, 9 Co-op, and 8 is a multiplayer variant. They need a table mapping them to `appdetails` category IDs, confirmed against real data.
+   - **Unconfirmed: what `bAcceptUnion` means.** A collection named "Multiplayer" with options `[8, 9]` and `bAcceptUnion: false` suggests that `false` might not mean "all of". Settle this by comparing the counts the Steam client shows with the server's counts under both readings.
+   - Unknown groups or options mark the collection as "can't evaluate" rather than guessing.
+   - Membership goes through one function, used by the library and the randomizer.
+4. **Backups.** Nightly after the sync, `VACUUM INTO` the dot-file `.backlog-YYYYMMDD.tmp` in `BACKUP_DIR` (default `/data/backups`), then rename it to `backlog-YYYYMMDD.db` and keep `BACKUP_KEEP` (default 7). A host copy job should match only `backlog-????????.db`, so it never sees a partial file.
+5. **Alerts (optional).** If `NOTIFY_URL` is set, POST a plain-text body when a sync, crawl or backup fails: once per failure streak, plus one recovery message.
+6. **Status.** `GET /api/sync/status` returns the last owned-games sync, crawl progress (done/total), the last error and the last backup. The home page shows it.
+7. **Tests:** mocked `fetch` with made-up fixtures, covering a private-profile empty response, 429 backoff, an abort partway through a batch, and dynamic evaluation for each group type.
+
+**Check:**
+
+- [ ] After deploy, the status shows ~1.7k owned games and the crawl moving forward. A restart mid-crawl resumes where it stopped.
+- [ ] Every dynamic collection's count matches the Steam client, or the difference is explained.
+- [ ] A backup file appears after the nightly run, and the host job copies it.
+- [ ] The log grep for secrets still finds nothing.
+
+## M2: library UI
+
+- `GET /api/library` returns the whole library in one response (about 1.7k compact rows). Sorting, filtering and search happen in the browser.
+- `GET /api/apps/:appid` returns the store details, your playtime and the collections the game is in.
+- The UI has a grid and a table view; sort by name, playtime, last played or release date; filter by collection, tag or played state; and search. The game page shows artwork, developer, publisher, description, tags and playtime.
+- Artwork loads from the Steam CDN and falls back to the `GetItems` asset paths when the plain path 404s.
+
+**Check:** the library loads in under a second on the LAN. Filters match the collection counts. The pages work on a phone.
+
+## M3: randomizer
+
+- `GET/PUT /api/settings`: the excluded collections (defaulting to the auto-detected ones), the playtime threshold (default 0 minutes) and the "Not tonight" duration (default 7 days).
+- `GET /api/pool`: the pool size and tag counts for the current filters. The filters are tags (any of / all of), one collection and "include hidden".
+- The pool is owned games at or under the playtime threshold, minus excluded collections, minus Hidden (unless "include hidden" is on), minus non-games, minus "Never" and active "Not tonight" marks.
+- `POST /api/spin`: the server picks with a crypto-random draw and returns the pick plus about 30 other games for the reel animation. Each pick is recorded in `picks`.
+- `POST /api/picks/:id/outcome` takes `play` (the client opens `steam://run/<appid>`), `reroll`, `not_tonight` (a time-limited exclusion) or `never` (a permanent exclusion that can be undone in Settings).
+- The UI has a spin panel, the reel animation, a full-screen reveal and a history view.
+
+**Check:** with the default settings, the pool size matches a hand count. 1,000 spins never return an excluded game. "Not tonight" expires on time.
+
+## M4: achievements and polish
+
+- Achievements on the game page, fetched on demand and cached for a day.
+- How Long To Beat behind a flag, off by default. It has no official API.
+- Empty and error states for a private profile, a missing key, no collections yet, and a crawl still running.
+- Optional later: push-driven deploys (CI calls an authenticated webhook on the host, which pulls the new image).
+
+## Environment variables added by this plan
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `BIND_ADDR` | `127.0.0.1` | Compose host bind address |
+| `TZ` | (UTC) | Container time zone for the nightly jobs |
+| `SYNC_HOUR` | `4` | Local hour of the nightly sync and backup |
+| `BACKUP_DIR` | `/data/backups` | Where nightly snapshots go |
+| `BACKUP_KEEP` | `7` | Snapshots to keep |
+| `NOTIFY_URL` | (empty) | Optional URL that failure alerts are POSTed to as plain text |
