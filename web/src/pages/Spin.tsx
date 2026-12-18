@@ -30,6 +30,8 @@ const CARD = 150;
 const GAP = 12;
 const STEP = CARD + GAP;
 const SPIN_MS = 4200;
+/** Delay before a reel starts, so its start position is on screen first. */
+const START_DELAY = 40;
 
 type Phase = "idle" | "spinning" | "bracket" | "revealed";
 /** How the game is chosen: a reel, the three-reel slot, or a bracket you play through. */
@@ -379,13 +381,13 @@ function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number
     setMoving(false);
     setLanded(false);
     setOffset(center);
-    // Two frames so the start position paints before the transition begins.
-    const a = requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        setMoving(true);
-        setOffset(center - pickIndex * STEP + jitter);
-      }),
-    );
+    // Start once the start position is laid out. A timer, not animation frames: those don't
+    // run in a background tab, which would leave the reel standing still.
+    const a = setTimeout(() => {
+      void strip.current?.offsetWidth;
+      setMoving(true);
+      setOffset(center - pickIndex * STEP + jitter);
+    }, START_DELAY);
     const stopTicks = strip.current ? watchStrip(strip.current, "x", () => width / 2, STEP, () => tick()) : () => {};
     const land = setTimeout(() => {
       stopTicks();
@@ -395,7 +397,7 @@ function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number
     const done = setTimeout(onDone, SPIN_MS + 900);
     return () => {
       stopTicks();
-      cancelAnimationFrame(a);
+      clearTimeout(a);
       clearTimeout(land);
       clearTimeout(done);
     };
@@ -426,8 +428,10 @@ const CELL = 168;
 const CELL_GAP = 10;
 const CELL_STEP = CELL + CELL_GAP;
 const WINDOW_H = 300;
-/** When each of the three reels stops, in ms. */
-const SLOT_STOPS = [2200, 3300, 4600];
+/** When each of the three reels stops, in ms: spaced out, so each stop gets its moment. */
+const SLOT_STOPS = [3200, 5200, 8200];
+/** The game reel crawls the last few cards. */
+const SLOT_EASING = ["cubic-bezier(0.15, 0.7, 0.2, 1)", "cubic-bezier(0.15, 0.7, 0.2, 1)", "cubic-bezier(0.2, 0.55, 0.05, 1)"];
 
 /**
  * Three vertical reels: genre, era, then the game. Each stops on the pick's value, one
@@ -445,7 +449,10 @@ function Slots({ result, onDone }: { result: SpinResult; onDone: () => void }) {
     box.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     setMoving(false);
     setLanded(0);
-    const a = requestAnimationFrame(() => requestAnimationFrame(() => setMoving(true)));
+    const a = setTimeout(() => {
+      void strips[0].current?.offsetHeight;
+      setMoving(true);
+    }, START_DELAY);
     const stops = strips.map((s, i) =>
       s.current ? watchStrip(s.current, "y", () => WINDOW_H / 2, CELL_STEP, () => tick(1 + i * 0.25)) : () => {},
     );
@@ -457,9 +464,9 @@ function Slots({ result, onDone }: { result: SpinResult; onDone: () => void }) {
         else celebrate(box.current);
       }, ms),
     );
-    timers.push(setTimeout(onDone, SLOT_STOPS[2] + 1100));
+    timers.push(setTimeout(onDone, SLOT_STOPS[2] + 1400));
     return () => {
-      cancelAnimationFrame(a);
+      clearTimeout(a);
       stops.forEach((stop) => stop());
       timers.forEach(clearTimeout);
     };
@@ -470,7 +477,7 @@ function Slots({ result, onDone }: { result: SpinResult; onDone: () => void }) {
   const reelStyle = (i: number) => ({
     gap: CELL_GAP,
     transform: `translateY(${moving ? end : start}px)`,
-    transition: moving ? `transform ${SLOT_STOPS[i]}ms cubic-bezier(0.15, 0.7, 0.2, 1)` : "none",
+    transition: moving ? `transform ${SLOT_STOPS[i]}ms ${SLOT_EASING[i]}` : "none",
   });
   const captions = [
     `${slots.genre.count.toLocaleString()} ${slots.genre.label} ${slots.genre.count === 1 ? "game" : "games"}`,

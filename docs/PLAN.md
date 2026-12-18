@@ -175,6 +175,8 @@ Checks:
 - **Bracket night** (`POST /api/bracket`, `POST /api/bracket/winner`): a third mode next to Reel and Three-reel slot. Arrow keys or clicks; Back undoes the last choice; Stop leaves.
 - **Quick rank** on the tier list (the button shows how many played games are unranked), and "Rank it by comparing" in a game's tier picker. Arrow keys or clicks, Back, Skip, Never again.
 
+**v0.8.1:** the library's "new" badge reads "unplayed" (it always meant 0 minutes played, not recently bought). The three-reel slot is slower, with its reels stopping at 3.2, 5.2 and 8.2 seconds and the last one crawling in. Reels now start on a short timer instead of animation frames, which don't run in a background tab.
+
 **Check after deploy:** health shows 0.8.0; `/api/pool` includes `taste` with the real ranked count (118). The rest is Josh in the browser: a taste-weighted spin, a bracket, and a few Quick rank answers.
 
 ## Environment variables added by this plan

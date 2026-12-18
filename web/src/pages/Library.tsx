@@ -206,7 +206,7 @@ function GameCard({ game }: { game: LibraryGame }) {
         <div className="placeholder">{game.name}</div>
       )}
       <span className="name">{game.name}</span>
-      {game.playtime === 0 && <span className="badge">new</span>}
+      {game.playtime === 0 && <span className="badge">unplayed</span>}
     </Link>
   );
 }
