@@ -143,7 +143,12 @@ Checks:
 
 ## M4: achievements and polish
 
-**Status:** not built. The project was called complete at v0.5.1; these stay as ideas.
+**Status:** built in v0.6.0 (schema version 6), except How Long To Beat.
+
+- **Achievements** (`GET /api/games/:appid/achievements`): player progress, the schema (names, icons, hidden flags) and global rarity, fetched when the game page asks and kept in `achievements` for a day (a week for games without any). When Steam is down the last good copy is served with a note. Icons go through the image cache as `ach` and `achgray`.
+- **Reordering within a tier:** `tiers.position`, filled from the newest-first order on upgrade. `PUT /api/tiers/:appid` takes `before` (a game in the tier, or null for the end); without it the game goes to the front.
+- **Setup messages** on the library and spin pages: no Steam key, a private profile, the first sync running, the store crawl part way, no collections imported.
+- **How Long To Beat: not built.** Its search refuses clients that don't present as a browser (HTTP 403), and presenting as one would be getting around a block.
 
 - Achievements on the game page, fetched on demand and cached for a day.
 - How Long To Beat behind a flag, off by default. It has no official API.

@@ -12,6 +12,7 @@ import {
   type SpinResult,
 } from "../api";
 import { Link, useQueryState } from "../router";
+import { SetupNotices } from "../SetupNotices";
 
 const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0" };
 /** "Exclude VR" sticks between visits: most nights there's no headset on. */
@@ -117,6 +118,7 @@ export function SpinPage() {
   const busy = phase === "spinning";
   return (
     <div className="spin-page">
+      <SetupNotices where="spin" />
       <section className="spin-panel card">
         <div className="spin-filters">
           <select value={q.col} onChange={(e) => setQ({ col: e.target.value })} aria-label="Collection" disabled={busy}>

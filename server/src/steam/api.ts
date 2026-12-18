@@ -27,23 +27,27 @@ function requestSignal(signal?: AbortSignal): AbortSignal {
   return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
-async function getJson(
-  base: string,
-  endpoint: string,
-  params: Record<string, string>,
-  signal?: AbortSignal,
-): Promise<unknown> {
+/** One request: the response, or a SteamApiError without the URL for network failures. */
+async function request(base: string, endpoint: string, params: Record<string, string>, signal?: AbortSignal): Promise<Response> {
   const url = new URL(`${base}/${endpoint}`);
   url.search = new URLSearchParams(params).toString();
-  let res: Response;
   try {
-    res = await fetch(url, { headers: { accept: "application/json" }, signal: requestSignal(signal) });
+    return await fetch(url, { headers: { accept: "application/json" }, signal: requestSignal(signal) });
   } catch (err) {
     // Rethrow aborts as they are; anything else loses the URL (fetch errors can carry it).
     if (signal?.aborted) throw signal.reason;
     const name = (err as Error).name;
     throw new SteamApiError(endpoint, 0, name === "TimeoutError" ? "timed out" : "network error");
   }
+}
+
+async function getJson(
+  base: string,
+  endpoint: string,
+  params: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<unknown> {
+  const res = await request(base, endpoint, params, signal);
   if (!res.ok) {
     const hint = res.status === 403 ? "forbidden (bad STEAM_API_KEY, or the store is rate limiting)" : res.status === 429 ? "rate limited" : "";
     throw new SteamApiError(endpoint, res.status, hint);
@@ -197,4 +201,64 @@ export async function getAppDetails(appid: number, signal?: AbortSignal, country
   > | null;
   const entry = body?.[String(appid)];
   return entry?.success && entry.data ? entry.data : null;
+}
+
+// --- Achievements ---
+
+export interface PlayerAchievement {
+  apiname: string;
+  achieved: number;
+  /** Unix seconds; 0 when locked. */
+  unlocktime: number;
+  name?: string;
+  description?: string;
+}
+
+/**
+ * The player's achievements for one game, with English names. Null when the game has none
+ * (Steam answers 400 "Requested app has no stats"). A private profile throws a 403.
+ */
+export async function getPlayerAchievements(
+  apiKey: string,
+  steamId: string,
+  appid: number,
+  signal?: AbortSignal,
+): Promise<PlayerAchievement[] | null> {
+  const endpoint = "ISteamUserStats/GetPlayerAchievements/v1/";
+  const res = await request(API, endpoint, { key: apiKey, steamid: steamId, appid: String(appid), l: "english" }, signal);
+  const text = await res.text();
+  if (res.status === 400 && /no stats/i.test(text)) return null;
+  if (!res.ok) {
+    throw new SteamApiError(endpoint, res.status, res.status === 403 ? "forbidden (the profile's Game details may not be Public)" : "");
+  }
+  const body = JSON.parse(text) as { playerstats?: { achievements?: PlayerAchievement[]; success?: boolean } };
+  return body.playerstats?.achievements ?? null;
+}
+
+export interface SchemaAchievement {
+  /** The API name. */
+  name: string;
+  displayName?: string;
+  description?: string;
+  hidden?: number;
+  icon?: string;
+  icongray?: string;
+}
+
+/** A game's achievement definitions: names, icons and which are hidden. Empty when it has none. */
+export async function getAchievementSchema(apiKey: string, appid: number, signal?: AbortSignal): Promise<SchemaAchievement[]> {
+  const body = (await getJson(API, "ISteamUserStats/GetSchemaForGame/v2/", { key: apiKey, appid: String(appid), l: "english" }, signal)) as {
+    game?: { availableGameStats?: { achievements?: SchemaAchievement[] } };
+  };
+  return body.game?.availableGameStats?.achievements ?? [];
+}
+
+/** The share of all players who have each achievement, in percent. Empty when Steam has none. */
+export async function getGlobalAchievementPercentages(appid: number, signal?: AbortSignal): Promise<Map<string, number>> {
+  const endpoint = "ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/";
+  const res = await request(API, endpoint, { gameid: String(appid) }, signal);
+  if (res.status === 403 || res.status === 400) return new Map();
+  if (!res.ok) throw new SteamApiError(endpoint, res.status);
+  const body = (await res.json()) as { achievementpercentages?: { achievements?: { name: string; percent: number | string }[] } };
+  return new Map((body.achievementpercentages?.achievements ?? []).map((a) => [a.name, Number(a.percent)]));
 }

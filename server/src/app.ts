@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Config } from "./config.js";
 import { replaceCollections, type Db } from "./db.js";
 import { gameDetail, libraryListing, libraryProgress, listCollections } from "./library.js";
-import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, isScreenshotKind, type ImageKind } from "./images.js";
+import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, maxImageIndex, type ImageKind } from "./images.js";
 import { getAppDetails } from "./steam/api.js";
 import { trimDetails } from "./sync/store.js";
 import {
@@ -24,13 +24,14 @@ import {
   type SpinFilters,
 } from "./randomizer.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
+import { AchievementsError, AchievementStore } from "./achievements.js";
 import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.5.1";
+const VERSION = "0.6.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -178,7 +179,8 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       const kind = req.params.kind as ImageKind;
       const index = req.params.index === undefined ? 0 : Number(req.params.index);
       if (!Number.isInteger(appid) || appid <= 0 || !IMAGE_KINDS.includes(kind)) return reply.code(404).send();
-      if (!Number.isInteger(index) || index < 0 || index > 50 || (!isScreenshotKind(kind) && req.params.index !== undefined)) {
+      const maxIndex = maxImageIndex(kind);
+      if (!Number.isInteger(index) || index < 0 || index > (maxIndex ?? 0) || (maxIndex === null && req.params.index !== undefined)) {
         return reply.code(404).send();
       }
       let img;
@@ -307,13 +309,36 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     return { tiers: TIERS, entries: listTiers(db, steamId) };
   });
 
-  app.put<{ Params: { appid: string }; Body: { tier?: unknown } }>("/api/tiers/:appid", async (req, reply) => {
+  /** Body: { tier, before? }: before is the game to sit in front of, null for the end; left out, the front. */
+  app.put<{ Params: { appid: string }; Body: { tier?: unknown; before?: unknown } }>("/api/tiers/:appid", async (req, reply) => {
     const steamId = needSteamId(reply);
     if (!steamId) return;
     const tier = req.body?.tier;
     if (!isTier(tier)) return reply.code(400).send({ error: `tier must be one of ${TIERS.join(", ")}` });
-    if (!setTier(db, steamId, Number(req.params.appid), tier)) return reply.code(404).send({ error: "Not in the library" });
+    const before = req.body?.before;
+    if (before !== undefined && before !== null && !(Number.isInteger(before) && (before as number) > 0)) {
+      return reply.code(400).send({ error: "before must be an app ID or null" });
+    }
+    if (!setTier(db, steamId, Number(req.params.appid), tier, undefined, { before: before as number | null | undefined })) {
+      return reply.code(404).send({ error: "Not in the library" });
+    }
     return { ok: true, tier };
+  });
+
+  // --- Achievements ---
+
+  const achievements = config.steamApiKey && config.steamId ? new AchievementStore(db, config.steamApiKey, config.steamId) : null;
+
+  app.get<{ Params: { appid: string } }>("/api/games/:appid/achievements", async (req, reply) => {
+    if (!achievements) return reply.code(503).send({ error: "Set STEAM_API_KEY and STEAM_ID on the server" });
+    const appid = Number(req.params.appid);
+    if (!Number.isInteger(appid) || appid <= 0) return reply.code(400).send({ error: "Bad app ID" });
+    try {
+      return await achievements.get(appid);
+    } catch (err) {
+      if (err instanceof AchievementsError) return reply.code(502).send({ error: err.message });
+      throw err;
+    }
   });
 
   app.delete<{ Params: { appid: string } }>("/api/tiers/:appid", async (req, reply) => {

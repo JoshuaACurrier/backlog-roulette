@@ -3,6 +3,7 @@ import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetai
 import { Link } from "../router";
 import { TierButtons } from "./Tiers";
 import { Lightbox } from "../Lightbox";
+import { AchievementsPanel } from "./AchievementsPanel";
 
 export function GamePage({ appid }: { appid: number }) {
   const [game, setGame] = useState<GameDetail | null>(null);
@@ -84,6 +85,7 @@ export function GamePage({ appid }: { appid: number }) {
           {shot !== null && (
             <Lightbox appid={game.appid} indexes={game.screenshots.map((s) => s.index)} start={shot} onClose={() => setShot(null)} />
           )}
+          {game.owned && <AchievementsPanel appid={game.appid} />}
           {game.about && <p className="about">{game.about}</p>}
         </div>
 

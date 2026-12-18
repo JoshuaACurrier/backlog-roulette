@@ -122,6 +122,25 @@ CREATE TABLE tiers (
 );
 CREATE INDEX tiers_by_tier ON tiers (steamid, tier, placed_at);
 `,
+  // 6: hand-ordered tiers (position, starting from the newest-first order shown so far), and
+  // achievements fetched on demand and kept for a day.
+  `
+ALTER TABLE tiers ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+UPDATE tiers SET position = (
+  SELECT COUNT(*) FROM tiers t2
+  WHERE t2.steamid = tiers.steamid AND t2.tier = tiers.tier
+    AND (t2.placed_at > tiers.placed_at OR (t2.placed_at = tiers.placed_at AND t2.appid < tiers.appid))
+);
+CREATE INDEX tiers_by_position ON tiers (steamid, tier, position);
+
+CREATE TABLE achievements (
+  steamid    TEXT NOT NULL,
+  appid      INTEGER NOT NULL,
+  fetched_at INTEGER NOT NULL,
+  data_json  TEXT NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

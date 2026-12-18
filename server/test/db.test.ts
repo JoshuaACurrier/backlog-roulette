@@ -60,3 +60,27 @@ test("collection counts leave out removed games, and dynamic ones have no count 
   const byId = Object.fromEntries(listCollections(db, STEAM_ID).map((c) => [c.id, c.count]));
   assert.deepEqual(byId, { "uc-a": 2, "uc-b": null });
 });
+
+test("migration 6 orders existing tiers newest first, as they were shown", () => {
+  const file = tempDbFile();
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE tiers (steamid TEXT NOT NULL, appid INTEGER NOT NULL, tier TEXT NOT NULL, placed_at INTEGER NOT NULL,
+    PRIMARY KEY (steamid, appid));
+    INSERT INTO tiers VALUES ('${STEAM_ID}', 1, 's', 100), ('${STEAM_ID}', 2, 's', 300), ('${STEAM_ID}', 3, 's', 200),
+      ('${STEAM_ID}', 4, 's', 200), ('${STEAM_ID}', 5, 'a', 50);
+    PRAGMA user_version = 5;`);
+  old.close();
+  const db = openDb(file);
+  const rows = db.prepare("SELECT appid, position FROM tiers ORDER BY tier DESC, position").all() as { appid: number; position: number }[];
+  assert.deepEqual(
+    rows.map((r) => [r.appid, r.position]),
+    [
+      [2, 0],
+      [3, 1],
+      [4, 2],
+      [1, 3],
+      [5, 0],
+    ],
+  );
+  db.close();
+});

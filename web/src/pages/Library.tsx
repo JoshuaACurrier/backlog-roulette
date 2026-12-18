@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatDate, formatPlaytime, getJson, imageUrl, isPlayable, type Library, type LibraryGame } from "../api";
 import { Link, useQueryState } from "../router";
+import { SetupNotices } from "../SetupNotices";
 
 /** Fetched once per visit, so going back from a game page is instant. */
 let cached: Promise<Library> | null = null;
@@ -86,10 +87,22 @@ export function LibraryPage() {
     return list;
   }, [base, f.tag, sortKey, dir]);
 
-  if (error) return <p className="bad">Couldn't load the library: {error}</p>;
+  if (error) {
+    return (
+      <>
+        <SetupNotices where="library" />
+        <p className="bad">Couldn't load the library: {error}</p>
+      </>
+    );
+  }
   if (!library) return <p className="muted">Loading the library…</p>;
   if (!library.games.length) {
-    return <p className="muted">The library is empty. Set STEAM_API_KEY and STEAM_ID, then run a sync from the status page.</p>;
+    return (
+      <>
+        <SetupNotices where="library" />
+        <p className="muted">The library is empty for now.</p>
+      </>
+    );
   }
 
   const toggleSort = (key: SortKey) => {
@@ -100,6 +113,7 @@ export function LibraryPage() {
 
   return (
     <div className="library">
+      <SetupNotices where="library" />
       <div className="toolbar">
         <input
           type="search"

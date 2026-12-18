@@ -13,11 +13,19 @@ import type { StoreItem } from "./steam/api.js";
  * Images aren't part of the database backups: they can always be fetched again.
  */
 
-/** "shot" is a screenshot's thumbnail; "shotfull" the full size, fetched when someone opens it. */
-export type ImageKind = "capsule" | "header" | "hero" | "shot" | "shotfull";
-export const IMAGE_KINDS: ImageKind[] = ["capsule", "header", "hero", "shot", "shotfull"];
+/**
+ * "shot" is a screenshot's thumbnail; "shotfull" the full size, fetched when someone opens it.
+ * "ach" and "achgray" are achievement icons (unlocked and locked), indexed by their place in
+ * the stored achievement list.
+ */
+export type ImageKind = "capsule" | "header" | "hero" | "shot" | "shotfull" | "ach" | "achgray";
+export const IMAGE_KINDS: ImageKind[] = ["capsule", "header", "hero", "shot", "shotfull", "ach", "achgray"];
 type ScreenshotKind = "shot" | "shotfull";
+type AchievementKind = "ach" | "achgray";
 export const isScreenshotKind = (k: ImageKind): k is ScreenshotKind => k === "shot" || k === "shotfull";
+const isAchievementKind = (k: ImageKind): k is AchievementKind => k === "ach" || k === "achgray";
+/** Kinds with an index in their URL, and its upper bound. */
+export const maxImageIndex = (k: ImageKind): number | null => (isScreenshotKind(k) ? 50 : isAchievementKind(k) ? 9999 : null);
 
 const CDN = "https://shared.akamai.steamstatic.com/store_item_assets/";
 /** Only these hosts are fetched from; image URLs come from Steam data, never from a request. */
@@ -31,7 +39,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const shortHash = (s: string) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 10);
 
 /** Asset file names by kind, best first. The game page's banner falls back to the header. */
-const ASSET_KEYS: Record<Exclude<ImageKind, ScreenshotKind>, { asset: string; plain: string }[]> = {
+const ASSET_KEYS: Record<Exclude<ImageKind, ScreenshotKind | AchievementKind>, { asset: string; plain: string }[]> = {
   capsule: [{ asset: "library_capsule", plain: "library_600x900.jpg" }],
   header: [{ asset: "header", plain: "header.jpg" }],
   hero: [
@@ -43,6 +51,8 @@ const ASSET_KEYS: Record<Exclude<ImageKind, ScreenshotKind>, { asset: string; pl
 interface AppImageData {
   items_json: string | null;
   store_json: string | null;
+  /** The stored achievement list (achievements.data_json), for icons. */
+  ach_json?: string | null;
 }
 
 /**
@@ -57,13 +67,18 @@ export function imageCandidates(appid: number, kind: ImageKind, data: AppImageDa
     const url = kind === "shot" ? shots?.[index]?.path_thumbnail : shots?.[index]?.path_full;
     return url ? [url] : [];
   }
+  if (isAchievementKind(kind)) {
+    const item = data?.ach_json ? (JSON.parse(data.ach_json) as { items: { icon: string | null; iconGray: string | null }[] }).items[index] : undefined;
+    const url = kind === "ach" ? item?.icon : item?.iconGray;
+    return url ? [url] : [];
+  }
   const assets = data?.items_json ? (JSON.parse(data.items_json) as StoreItem).assets : undefined;
   return assetCandidates(appid, kind, assets);
 }
 
 type Assets = StoreItem["assets"];
 
-function assetCandidates(appid: number, kind: Exclude<ImageKind, ScreenshotKind>, assets: Assets): string[] {
+function assetCandidates(appid: number, kind: Exclude<ImageKind, ScreenshotKind | AchievementKind>, assets: Assets): string[] {
   const format = typeof assets?.asset_url_format === "string" ? assets.asset_url_format : null;
   const urls: string[] = [];
   for (const { asset, plain } of ASSET_KEYS[kind]) {
@@ -130,13 +145,19 @@ export class ImageCache {
     return Boolean(this.db.prepare("SELECT 1 FROM image_cache WHERE key = ?").get(cacheKey(appid, kind, index)));
   }
 
-  private appData(appid: number): AppImageData | undefined {
+  private appData(appid: number, kind: ImageKind): AppImageData | undefined {
+    if (isAchievementKind(kind)) {
+      const row = this.db.prepare("SELECT data_json FROM achievements WHERE appid = ? ORDER BY fetched_at DESC LIMIT 1").get(appid) as
+        | { data_json: string }
+        | undefined;
+      return { items_json: null, store_json: null, ach_json: row?.data_json ?? null };
+    }
     return this.db.prepare("SELECT items_json, store_json FROM apps WHERE appid = ?").get(appid) as AppImageData | undefined;
   }
 
   /** The image, from disk or fetched now; null when Steam has none. */
   async get(appid: number, kind: ImageKind, index = 0, signal?: AbortSignal): Promise<CachedImage | null> {
-    const candidates = imageCandidates(appid, kind, this.appData(appid), index);
+    const candidates = imageCandidates(appid, kind, this.appData(appid, kind), index);
     const version = imageVersion(candidates);
     if (!version) return null;
     const key = cacheKey(appid, kind, index);
@@ -189,7 +210,7 @@ export class ImageCache {
       if (body.length > MAX_IMAGE_BYTES || body.length === 0) continue;
 
       const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
-      const rel = path.join(String(appid), `${kind}${isScreenshotKind(kind) ? `-${index}` : ""}-${version}.${ext}`);
+      const rel = path.join(String(appid), `${kind}${maxImageIndex(kind) !== null ? `-${index}` : ""}-${version}.${ext}`);
       const abs = path.join(this.dir, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       const tmp = `${abs}.${process.pid}.tmp`;
@@ -241,7 +262,7 @@ export class ImageCache {
 }
 
 export function cacheKey(appid: number, kind: ImageKind, index = 0): string {
-  return isScreenshotKind(kind) ? `${appid}:${kind}:${index}` : `${appid}:${kind}`;
+  return maxImageIndex(kind) !== null ? `${appid}:${kind}:${index}` : `${appid}:${kind}`;
 }
 
 /**

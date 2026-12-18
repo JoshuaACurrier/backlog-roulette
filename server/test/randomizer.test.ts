@@ -265,3 +265,39 @@ test("routes: tiers, seeded spins and the VR flag", async () => {
   assert.equal((await call("GET", "/api/pool?excludeVr=1")).json().count, 1);
   assert.equal((await call("POST", "/api/spin", { excludeVr: true })).json().game.appid, 12);
 });
+
+test("tiers: games can be placed before another, at the end, or at the front", () => {
+  const db = fixture();
+  const order = () => listTiers(db, STEAM_ID).filter((t) => t.tier === "a").map((t) => t.appid);
+  for (const id of [1, 2, 3]) setTier(db, STEAM_ID, id, "a", NOW + id);
+  assert.deepEqual(order(), [3, 2, 1], "new games go to the front");
+  setTier(db, STEAM_ID, 1, "a", NOW + 10, { before: 3 });
+  assert.deepEqual(order(), [1, 3, 2]);
+  setTier(db, STEAM_ID, 1, "a", NOW + 11, { before: null });
+  assert.deepEqual(order(), [3, 2, 1]);
+  assert.equal(listTiers(db, STEAM_ID).find((t) => t.appid === 1)!.placedAt, NOW + 1, "reordering keeps when it was ranked");
+  setTier(db, STEAM_ID, 4, "a", NOW + 12, { before: 2 });
+  assert.deepEqual(order(), [3, 4, 2, 1], "a game from outside lands where it was dropped");
+  setTier(db, STEAM_ID, 2, "s", NOW + 13);
+  assert.deepEqual(order(), [3, 4, 1]);
+  setTier(db, STEAM_ID, 5, "a", NOW + 14, { before: 999 });
+  assert.deepEqual(order(), [3, 4, 1, 5], "an unknown neighbour means the end");
+});
+
+test("routes: tier placement takes a before game", async () => {
+  const db = fixture();
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  const put = (appid: number, payload: object) => app.inject({ method: "PUT", url: `/api/tiers/${appid}`, payload });
+  await put(1, { tier: "b" });
+  await put(2, { tier: "b" });
+  assert.equal((await put(3, { tier: "b", before: 1 })).statusCode, 200);
+  assert.equal((await put(4, { tier: "b", before: "x" })).statusCode, 400);
+  assert.equal((await put(4, { tier: "b", before: null })).statusCode, 200);
+  const entries = (await app.inject({ method: "GET", url: "/api/tiers" })).json().entries as { appid: number; position: number }[];
+  assert.deepEqual(entries.map((e) => [e.appid, e.position]), [
+    [2, 0],
+    [3, 1],
+    [1, 2],
+    [4, 3],
+  ]);
+});

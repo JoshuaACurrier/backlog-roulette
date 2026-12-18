@@ -201,6 +201,7 @@ export interface TierEntry {
   appid: number;
   tier: Tier;
   placedAt: number;
+  position: number;
 }
 
 export const TIERS: { id: Tier; label: string; color: string; ink: string }[] = [
@@ -213,7 +214,37 @@ export const TIERS: { id: Tier; label: string; color: string; ink: string }[] = 
 ];
 export const TIER_BY_ID = new Map(TIERS.map((t) => [t.id, t]));
 
-/** Puts a game in a tier, or takes it off the list with null. */
-export function saveTier(appid: number, tier: Tier | null): Promise<unknown> {
-  return tier ? sendJson("PUT", `/api/tiers/${appid}`, { tier }) : sendJson("DELETE", `/api/tiers/${appid}`);
+/**
+ * Puts a game in a tier, or takes it off the list with null. before: the game to sit in
+ * front of, or null for the end of the tier; left out, the front.
+ */
+export function saveTier(appid: number, tier: Tier | null, before?: number | null): Promise<unknown> {
+  return tier
+    ? sendJson("PUT", `/api/tiers/${appid}`, before === undefined ? { tier } : { tier, before })
+    : sendJson("DELETE", `/api/tiers/${appid}`);
+}
+
+// --- Achievements ---
+
+export interface Achievement {
+  index: number;
+  apiName: string;
+  name: string;
+  description: string;
+  hidden: boolean;
+  achieved: boolean;
+  unlockTime: number | null;
+  percent: number | null;
+  iconV: string | null;
+  iconGrayV: string | null;
+}
+
+export interface Achievements {
+  appid: number;
+  has: boolean;
+  total: number;
+  unlocked: number;
+  items: Achievement[];
+  fetchedAt: number;
+  stale?: string;
 }
