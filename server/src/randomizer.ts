@@ -13,8 +13,8 @@ import { loadAppFacts } from "./library.js";
  *   3. minus the excluded collections (Hidden among them unless "include hidden" is on),
  *   4. minus the games marked Never, those marked Not tonight until it expires, and
  *      those in the tier list's Never again tier,
- *   5. narrowed by the spin's filters: VR-only games out, one collection, and tags
- *      (any or all of them).
+ *   5. narrowed by the spin's filters: VR-only games out, Steam Deck rating, one
+ *      collection, and tags (any or all of them).
  *
  * A spin with a seed phrase is reproducible: the same phrase on the same pool picks the
  * same game (see seededDraws).
@@ -131,9 +131,16 @@ export interface SpinFilters {
   includeHidden?: boolean;
   /** Leave out games that need a headset (Steam's "VR Only" category). */
   excludeVr?: boolean;
+  /** Only Deck Verified games, or Verified and Playable ones. */
+  deck?: DeckFilter;
   /** A phrase that decides the spin instead of chance (spins only, not the pool). */
   seed?: string;
 }
+
+export const DECK_FILTERS = ["verified", "playable"] as const;
+export type DeckFilter = (typeof DECK_FILTERS)[number];
+/** Steam's steam_deck_compat_category values. */
+export const DECK = { unknown: 0, unsupported: 1, playable: 2, verified: 3 } as const;
 
 /** Steam store category "VR Only". "VR Supported" (53) games play fine without a headset. */
 export const VR_ONLY_CATEGORY = 54;
@@ -165,7 +172,7 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
   const settings = getSettings(db, steamId);
   const rows = db
     .prepare(
-      `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json FROM owned_games o JOIN apps a ON a.appid = o.appid
+      `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
        WHERE o.steamid = ? AND o.playtime_minutes <= ? ORDER BY o.appid`,
     )
     .all(steamId, settings.playtimeThresholdMinutes) as {
@@ -175,6 +182,7 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     playtime_minutes: number;
     tag_ids_json: string | null;
     category_ids_json: string | null;
+    deck_compat: number | null;
   }[];
 
   const collections = collectionRows(db, steamId);
@@ -208,6 +216,8 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     if (out.has(r.appid)) continue;
     if (only && !only.has(r.appid)) continue;
     if (filters.excludeVr && r.category_ids_json && (JSON.parse(r.category_ids_json) as number[]).includes(VR_ONLY_CATEGORY)) continue;
+    if (filters.deck === "verified" && r.deck_compat !== DECK.verified) continue;
+    if (filters.deck === "playable" && r.deck_compat !== DECK.verified && r.deck_compat !== DECK.playable) continue;
     base.push({ appid: r.appid, name: r.name, tags: r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [] });
   }
 
@@ -238,6 +248,64 @@ export interface SpinResult {
   poolSize: number;
   /** For a seeded spin: the phrase as used, the start of its hash, and the roll (1-based) it gave. */
   seed?: { phrase: string; digest: string; roll: number };
+  /** For the three-reel slot: the genre and era reels, which stop at pickIndex too. */
+  slots?: SlotReels;
+}
+
+export interface SlotReel {
+  /** What this reel stops on. */
+  label: string;
+  strip: string[];
+  /** Pool games that match this reel and the ones before it. */
+  count: number;
+}
+
+export interface SlotReels {
+  genre: SlotReel;
+  era: SlotReel;
+}
+
+export type SpinStyle = "strip" | "slots";
+
+/** Steam's broad genre tags: a slot genre only when a game has no specific one. */
+const BROAD_GENRES = ["Action", "Adventure", "Casual", "Puzzle", "RPG", "Racing", "Simulation", "Sports", "Strategy"];
+
+/**
+ * Specific genre tags, as Steam names them. The slot's genre reel lands on a game's
+ * most-voted one of these, so it says "Metroidvania" rather than "Action", and never a
+ * theme or feature such as "Superhero" or "Singleplayer".
+ */
+const GENRES = new Set(
+  [
+    "Action RPG", "Action-Adventure", "Action Roguelike", "Arcade", "Arena Shooter", "Auto Battler", "Automation",
+    "Base Building", "Basketball", "Battle Royale", "Beat 'em up", "Board Game", "Boxing", "Bullet Hell", "Card Battler",
+    "Card Game", "Chess", "City Builder", "Clicker", "Collectathon", "Colony Sim", "Combat Racing", "CRPG", "Dating Sim",
+    "Deckbuilding", "Detective", "Driving", "Dungeon Crawler", "Endless Runner", "Escape Room", "Farming Sim", "Fighting",
+    "2D Fighter", "3D Fighter", "Flight", "Football (Soccer)", "FPS", "Golf", "Grand Strategy", "Hack and Slash",
+    "Hero Shooter", "Hidden Object", "Horror", "Idler", "Immersive Sim", "Incremental", "Interactive Fiction",
+    "JRPG", "Life Sim", "Looter Shooter", "Management", "Match 3", "Metroidvania", "Mini Golf", "MMORPG", "MOBA",
+    "Mystery", "Open World Survival Craft", "Party Game", "Party-Based RPG", "Pinball", "Platformer", "2D Platformer",
+    "3D Platformer", "Precision Platformer", "Puzzle Platformer", "Point & Click", "Psychological Horror", "Real-Time Strategy",
+    "RTS", "Rhythm", "Roguelike", "Roguelite", "Roguelike Deckbuilder", "Runner", "Sandbox", "Shoot 'Em Up", "Shooter",
+    "Skateboarding", "Sokoban", "Souls-like", "Space Sim", "Stealth", "Survival", "Survival Horror", "Tabletop",
+    "Tactical", "Tactical RPG", "Third-Person Shooter", "Top-Down Shooter", "Tower Defense", "Trading Card Game",
+    "Turn-Based Strategy", "Turn-Based Tactics", "Turn-Based RPG", "Twin Stick Shooter", "Visual Novel",
+    "Walking Simulator", "Wargame", "Word Game", "4X", "Trivia", "Logic", "Programming", "Typing",
+  ].map((g) => g.toLowerCase()),
+);
+const BROAD = new Set(BROAD_GENRES.map((g) => g.toLowerCase()));
+
+/** A game's genre for the slot: its most-voted specific genre tag, else a broad one, else "Other". */
+export function genreOf(tags: number[], tagNames: Map<number, string>): string {
+  const named = tags.map((t) => tagNames.get(t)).filter((n): n is string => !!n);
+  if (!named.length) return "Untagged";
+  return named.find((n) => GENRES.has(n.toLowerCase())) ?? named.find((n) => BROAD.has(n.toLowerCase())) ?? "Other";
+}
+
+/** Release decade, such as "2010s". */
+export function eraOf(releaseUnix: number | null): string {
+  if (!releaseUnix) return "Undated";
+  return `${Math.floor(new Date(releaseUnix * 1000).getUTCFullYear() / 10) * 10}s`;
 }
 
 const REEL_LENGTH = 36;
@@ -279,18 +347,31 @@ function spinGame(db: Db, appid: number, name: string): SpinGame {
  * Picks one game, at random (crypto-grade) or by the seed phrase, and records it in the
  * history. Null when the pool is empty.
  */
-export function spin(db: Db, steamId: string, filters: SpinFilters = {}, now = nowSeconds()): SpinResult | null {
+export function spin(
+  db: Db,
+  steamId: string,
+  filters: SpinFilters = {},
+  now = nowSeconds(),
+  style: SpinStyle = "strip",
+): SpinResult | null {
   const { games } = buildPool(db, steamId, filters, now);
   if (!games.length) return null;
   const phrase = filters.seed ? normalizeSeed(filters.seed) : "";
   const seeded = phrase ? seededDraws(phrase) : null;
   const draw = seeded ? seeded.next : randomInt;
+  // The pick is always the first draw, so the style changes the show, never the game.
   const pickAt = draw(games.length);
   const pick = games[pickAt];
 
   // The reel shows other games from the same pool (repeats allowed when it's small), with
-  // the pick near the end.
-  const others = games.filter((g) => g.appid !== pick.appid);
+  // the pick near the end. The slot's game reel shows games matching its genre and era.
+  let others = games.filter((g) => g.appid !== pick.appid);
+  let slots: SlotReels | undefined;
+  if (style === "slots") {
+    const built = slotReels(db, steamId, games, pick, draw);
+    slots = built.reels;
+    others = built.others;
+  }
   const game = spinGame(db, pick.appid, pick.name);
   const pickIndex = REEL_LENGTH - REEL_TAIL - 1;
   const reel: SpinGame[] = [];
@@ -311,6 +392,7 @@ export function spin(db: Db, steamId: string, filters: SpinFilters = {}, now = n
     ...(filters.collection ? { collection: filters.collection } : {}),
     ...(filters.includeHidden ? { includeHidden: true } : {}),
     ...(filters.excludeVr ? { excludeVr: true } : {}),
+    ...(filters.deck ? { deck: filters.deck } : {}),
     ...(phrase ? { seed: phrase } : {}),
   };
   const res = db
@@ -323,6 +405,52 @@ export function spin(db: Db, steamId: string, filters: SpinFilters = {}, now = n
     pickIndex,
     poolSize: games.length,
     ...(seeded ? { seed: { phrase, digest: seeded.digest, roll: pickAt + 1 } } : {}),
+    ...(slots ? { slots } : {}),
+  };
+}
+
+/**
+ * The slot's genre and era reels, both landing on the pick's, and the games for its game
+ * reel: those sharing the pick's genre and era, or failing that its genre, or any.
+ */
+function slotReels(
+  db: Db,
+  steamId: string,
+  games: PoolGame[],
+  pick: PoolGame,
+  draw: (n: number) => number,
+): { reels: SlotReels; others: PoolGame[] } {
+  const tagNames = new Map(
+    (db.prepare("SELECT tagid, name FROM tags").all() as { tagid: number; name: string }[]).map((t) => [t.tagid, t.name]),
+  );
+  const releases = new Map(
+    (
+      db
+        .prepare(
+          `SELECT a.appid, COALESCE(NULLIF(json_extract(a.items_json, '$.release.original_release_date'), 0),
+                                    json_extract(a.items_json, '$.release.steam_release_date')) AS released
+           FROM owned_games o JOIN apps a ON a.appid = o.appid WHERE o.steamid = ?`,
+        )
+        .all(steamId) as { appid: number; released: number | null }[]
+    ).map((r) => [r.appid, r.released]),
+  );
+  const genre = new Map(games.map((g) => [g.appid, genreOf(g.tags, tagNames)]));
+  const era = new Map(games.map((g) => [g.appid, eraOf(releases.get(g.appid) ?? null)]));
+  const pickGenre = genre.get(pick.appid)!;
+  const pickEra = era.get(pick.appid)!;
+  const sameGenre = games.filter((g) => genre.get(g.appid) === pickGenre);
+  const sameBoth = sameGenre.filter((g) => era.get(g.appid) === pickEra);
+
+  const strip = (labelOf: Map<number, string>, label: string): string[] =>
+    Array.from({ length: REEL_LENGTH }, (_, i) => (i === REEL_LENGTH - REEL_TAIL - 1 ? label : labelOf.get(games[draw(games.length)].appid)!));
+  const without = (list: PoolGame[]) => list.filter((g) => g.appid !== pick.appid);
+  const others = [without(sameBoth), without(sameGenre), without(games)].find((l) => l.length > 0) ?? [];
+  return {
+    reels: {
+      genre: { label: pickGenre, strip: strip(genre, pickGenre), count: sameGenre.length },
+      era: { label: pickEra, strip: strip(era, pickEra), count: sameBoth.length },
+    },
+    others,
   };
 }
 

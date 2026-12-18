@@ -21,9 +21,12 @@ import {
   setOutcome,
   SettingsError,
   spin,
+  DECK_FILTERS,
+  type DeckFilter,
   type Outcome,
   type SpinFilters,
 } from "./randomizer.js";
+import { snapshotSummary } from "./stats.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { AchievementsError, AchievementStore } from "./achievements.js";
 import { jobStates } from "./sync/scheduler.js";
@@ -32,7 +35,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.6.1";
+const VERSION = "0.7.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -132,6 +135,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       jobs: jobStates(db),
       library: libraryProgress(db, config.steamId),
       images: images.stats(),
+      snapshots: snapshotSummary(db, config.steamId),
     };
   });
 
@@ -216,6 +220,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       collection: typeof raw.collection === "string" && raw.collection ? raw.collection : undefined,
       includeHidden: flag(raw.includeHidden),
       excludeVr: flag(raw.excludeVr),
+      deck: DECK_FILTERS.includes(raw.deck as DeckFilter) ? (raw.deck as DeckFilter) : undefined,
       seed: typeof raw.seed === "string" && raw.seed.trim() ? raw.seed.slice(0, 200) : undefined,
     };
   };
@@ -267,7 +272,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
   app.post<{ Body: Record<string, unknown> }>("/api/spin", async (req, reply) => {
     const steamId = needSteamId(reply);
     if (!steamId) return;
-    const result = spin(db, steamId, parseFilters(req.body));
+    const result = spin(db, steamId, parseFilters(req.body), undefined, req.body?.style === "slots" ? "slots" : "strip");
     if (!result) return reply.code(409).send({ error: "No games match these filters" });
     return result;
   });

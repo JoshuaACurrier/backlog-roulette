@@ -3,6 +3,7 @@ import type { Db } from "../db.js";
 import { backupDatabase } from "../backup.js";
 import type { Notify } from "../notify.js";
 import { syncOwnedGames } from "./owned.js";
+import { recordSnapshot } from "../stats.js";
 import { crawlAppDetails, crawlStoreItems, refreshTagNames, sleep, type CrawlOptions } from "./store.js";
 import { prefillCapsules, type ImageCache } from "../images.js";
 
@@ -167,7 +168,15 @@ export class Scheduler {
     const { steamApiKey, steamId } = this.config;
     const opts: CrawlOptions = { ...this.crawl, signal };
     if (what.owned && steamApiKey && steamId) {
-      await this.jobs.run("owned", () => syncOwnedGames(this.db, steamApiKey, steamId, signal), signal);
+      await this.jobs.run(
+        "owned",
+        async () => {
+          const result = await syncOwnedGames(this.db, steamApiKey, steamId, signal);
+          // Today's totals, after the sync so they include it.
+          return { ...result, snapshot: recordSnapshot(this.db, steamId).day };
+        },
+        signal,
+      );
     }
     await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
     await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);

@@ -64,7 +64,7 @@ test("owned-games sync adds, updates and removes, but never wipes on an empty li
   const db = ownedDb([1, 2, 3]);
   const later = Math.floor(Date.now() / 1000) + 10;
   const r = storeOwnedGames(db, STEAM_ID, [{ appid: 1, name: "One", playtime_forever: 30 }, { appid: 4, name: "Four", playtime_forever: 0 }], later);
-  assert.deepEqual(r, { owned: 2, added: 1, removed: 2 });
+  assert.deepEqual(r, { owned: 2, added: 1, removed: 2, played: 30 });
   const rows = db.prepare("SELECT appid, playtime_minutes FROM owned_games ORDER BY appid").all();
   assert.deepEqual(rows.map((x) => ({ ...x })), [
     { appid: 1, playtime_minutes: 30 },
@@ -96,6 +96,7 @@ test("store crawl: batches of 50, stores type/tags/categories, marks missing app
             tagids: [1625],
             categories: { supported_player_categoryids: [2], feature_categoryids: [22] },
             best_purchase_option: { formatted_final_price: "$1" },
+            platforms: { windows: true, steam_deck_compat_category: id === 9 ? 3 : 0 },
           })),
       },
     });
@@ -110,6 +111,9 @@ test("store crawl: batches of 50, stores type/tags/categories, marks missing app
   assert.ok(!String(app(1).items_json).includes("formatted_final_price"));
   assert.equal(app(7).type, null);
   assert.ok(app(7).items_fetched_at);
+  assert.equal(app(9).deck_compat, 3);
+  assert.equal(app(1).deck_compat, 0);
+  assert.equal(app(7).deck_compat, null);
   assert.deepEqual(libraryProgress(db, STEAM_ID).storeItems, { done: 120, total: 120 });
 
   assert.equal((await crawlStoreItems(db, { delayMs: 0 })).fetched, 0, "a second run has nothing to do");

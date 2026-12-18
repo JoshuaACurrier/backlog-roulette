@@ -84,7 +84,7 @@ export async function crawlStoreItems(db: Db, opts: CrawlOptions = {}): Promise<
   ).map((r) => r.appid);
 
   const update = db.prepare(
-    `UPDATE apps SET type = ?, tag_ids_json = ?, category_ids_json = ?, items_json = ?, items_fetched_at = ? WHERE appid = ?`,
+    `UPDATE apps SET type = ?, tag_ids_json = ?, category_ids_json = ?, deck_compat = ?, items_json = ?, items_fetched_at = ? WHERE appid = ?`,
   );
   // Delisted apps: remember that we asked, keep what we knew.
   const markEmpty = db.prepare(`UPDATE apps SET items_fetched_at = ? WHERE appid = ?`);
@@ -107,6 +107,7 @@ export async function crawlStoreItems(db: Db, opts: CrawlOptions = {}): Promise<
             storeType(item),
             JSON.stringify(item.tagids ?? item.tags?.map((x) => x.tagid) ?? []),
             JSON.stringify(categoryIds(item)),
+            item.platforms?.steam_deck_compat_category ?? null,
             JSON.stringify(keep),
             t,
             appid,

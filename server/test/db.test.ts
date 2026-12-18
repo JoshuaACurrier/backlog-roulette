@@ -64,7 +64,8 @@ test("collection counts leave out removed games, and dynamic ones have no count 
 test("migration 6 orders existing tiers newest first, as they were shown", () => {
   const file = tempDbFile();
   const old = new DatabaseSync(file);
-  old.exec(`CREATE TABLE tiers (steamid TEXT NOT NULL, appid INTEGER NOT NULL, tier TEXT NOT NULL, placed_at INTEGER NOT NULL,
+  old.exec(`CREATE TABLE apps (appid INTEGER PRIMARY KEY, items_json TEXT, items_fetched_at INTEGER);
+    CREATE TABLE tiers (steamid TEXT NOT NULL, appid INTEGER NOT NULL, tier TEXT NOT NULL, placed_at INTEGER NOT NULL,
     PRIMARY KEY (steamid, appid));
     INSERT INTO tiers VALUES ('${STEAM_ID}', 1, 's', 100), ('${STEAM_ID}', 2, 's', 300), ('${STEAM_ID}', 3, 's', 200),
       ('${STEAM_ID}', 4, 's', 200), ('${STEAM_ID}', 5, 'a', 50);
@@ -80,6 +81,39 @@ test("migration 6 orders existing tiers newest first, as they were shown", () =>
       [4, 2],
       [1, 3],
       [5, 0],
+    ],
+  );
+  db.close();
+});
+
+test("migration 7 reads Deck ratings already stored and marks store data without them for a refetch", () => {
+  const file = tempDbFile();
+  let db = openDb(file);
+  db.prepare("INSERT INTO apps (appid, name, items_json, items_fetched_at) VALUES (?, ?, ?, ?)").run(
+    1,
+    "Old",
+    JSON.stringify({ appid: 1, release: {} }),
+    500,
+  );
+  db.prepare("INSERT INTO apps (appid, name, items_json, items_fetched_at) VALUES (?, ?, ?, ?)").run(
+    2,
+    "New",
+    JSON.stringify({ appid: 2, platforms: { steam_deck_compat_category: 2 } }),
+    500,
+  );
+  db.prepare("INSERT INTO apps (appid, name) VALUES (3, 'Never fetched')").run();
+  db.exec("ALTER TABLE apps DROP COLUMN deck_compat; DROP TABLE daily_stats; DROP TABLE play_log; PRAGMA user_version = 6;");
+  db.close();
+
+  db = openDb(file);
+  assert.equal(schemaVersion(db), SCHEMA_VERSION);
+  const rows = db.prepare("SELECT appid, deck_compat, items_fetched_at FROM apps ORDER BY appid").all();
+  assert.deepEqual(
+    rows.map((r) => ({ ...r })),
+    [
+      { appid: 1, deck_compat: null, items_fetched_at: 1 },
+      { appid: 2, deck_compat: 2, items_fetched_at: 500 },
+      { appid: 3, deck_compat: null, items_fetched_at: null },
     ],
   );
   db.close();

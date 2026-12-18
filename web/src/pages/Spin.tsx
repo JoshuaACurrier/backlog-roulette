@@ -10,13 +10,18 @@ import {
   type SpinFilters,
   type SpinGame,
   type SpinResult,
+  type SpinStyle,
+  type DeckFilter,
 } from "../api";
+import { chime, confetti, CONFETTI_KEY, prefOn, reducedMotion, SOUND_KEY, thunk, tick, unlockAudio, watchStrip } from "../fx";
 import { Link, useQueryState } from "../router";
 import { SetupNotices } from "../SetupNotices";
 
-const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0" };
-/** "Exclude VR" sticks between visits: most nights there's no headset on. */
+const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0", deck: "" };
+/** "Exclude VR" and the Deck filter stick between visits: they're about the hardware at hand. */
 const VR_KEY = "br.excludeVr";
+const DECK_KEY = "br.deck";
+const STYLE_KEY = "br.spinStyle";
 const CARD = 150;
 const GAP = 12;
 const STEP = CARD + GAP;
@@ -24,10 +29,25 @@ const SPIN_MS = 4200;
 
 type Phase = "idle" | "spinning" | "revealed";
 
-const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+/** The win, after the last reel stops (or at once with reduced motion). */
+function celebrate(near?: Element | null) {
+  chime();
+  confetti(near);
+}
+
+function usePref(key: string): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => prefOn(key));
+  return [
+    on,
+    (v: boolean) => {
+      localStorage.setItem(key, v ? "1" : "0");
+      setOn(v);
+    },
+  ];
+}
 
 export function SpinPage() {
-  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0" });
+  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "" });
   const filters: SpinFilters = useMemo(
     () => ({
       tags: q.tags ? q.tags.split(",").map(Number).filter(Boolean) : [],
@@ -35,10 +55,18 @@ export function SpinPage() {
       collection: q.col || undefined,
       includeHidden: q.hidden === "1",
       excludeVr: q.vr === "1",
+      deck: q.deck === "verified" || q.deck === "playable" ? (q.deck as DeckFilter) : undefined,
     }),
-    [q.tags, q.mode, q.col, q.hidden, q.vr],
+    [q.tags, q.mode, q.col, q.hidden, q.vr, q.deck],
   );
   const [seed, setSeed] = useState("");
+  const [style, setStyleState] = useState<SpinStyle>(() => (localStorage.getItem(STYLE_KEY) === "slots" ? "slots" : "strip"));
+  const setStyle = (v: SpinStyle) => {
+    localStorage.setItem(STYLE_KEY, v);
+    setStyleState(v);
+  };
+  const [sound, setSound] = usePref(SOUND_KEY);
+  const [party, setParty] = usePref(CONFETTI_KEY);
 
   const [pool, setPool] = useState<PoolInfo | null>(null);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
@@ -58,6 +86,7 @@ export function SpinPage() {
     ...(filters.collection ? { collection: filters.collection } : {}),
     ...(filters.includeHidden ? { includeHidden: "1" } : {}),
     ...(filters.excludeVr ? { excludeVr: "1" } : {}),
+    ...(filters.deck ? { deck: filters.deck } : {}),
   }).toString();
   const refreshPool = () => getJson<PoolInfo>(`/api/pool?${poolQuery}`).then(setPool, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -79,11 +108,15 @@ export function SpinPage() {
     setError(null);
     setNotice(null);
     setDetail(null);
+    unlockAudio();
     try {
-      const r = await sendJson<SpinResult>("POST", "/api/spin", { ...filters, ...(phrase.trim() ? { seed: phrase } : {}) });
+      const r = await sendJson<SpinResult>("POST", "/api/spin", { ...filters, style, ...(phrase.trim() ? { seed: phrase } : {}) });
       getJson<GameDetail>(`/api/games/${r.game.appid}`).then(setDetail, () => {});
       setResult(r);
-      setPhase(reducedMotion() ? "revealed" : "spinning");
+      if (reducedMotion()) {
+        setPhase("revealed");
+        chime();
+      } else setPhase("spinning");
     } catch (e) {
       setError((e as Error).message);
       setPhase("idle");
@@ -147,6 +180,20 @@ export function SpinPage() {
             />{" "}
             Exclude VR
           </label>
+          <select
+            value={filters.deck ?? ""}
+            onChange={(e) => {
+              localStorage.setItem(DECK_KEY, e.target.value);
+              setQ({ deck: e.target.value });
+            }}
+            aria-label="Steam Deck"
+            disabled={busy}
+            title="Steam's Deck rating. Games Steam hasn't rated are left out when this is on."
+          >
+            <option value="">Any Steam Deck rating</option>
+            <option value="verified">Deck Verified only</option>
+            <option value="playable">Deck Verified or Playable</option>
+          </select>
         </div>
 
         <div className="tag-picker">
@@ -197,11 +244,30 @@ export function SpinPage() {
             {pool && pool.skippedExclusions.length > 0 && ` · couldn't apply: ${pool.skippedExclusions.join(", ")}`}
           </span>
         </div>
+        <div className="spin-prefs">
+          <div className="segmented small" role="group" aria-label="Spin style">
+            <button className={style === "strip" ? "on" : ""} onClick={() => setStyle("strip")} disabled={busy}>
+              Reel
+            </button>
+            <button className={style === "slots" ? "on" : ""} onClick={() => setStyle("slots")} disabled={busy}>
+              Three-reel slot
+            </button>
+          </div>
+          <label>
+            <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Sound
+          </label>
+          <label title={reducedMotion() ? "Off while your system asks for reduced motion" : undefined}>
+            <input type="checkbox" checked={party} onChange={(e) => setParty(e.target.checked)} /> Confetti
+          </label>
+        </div>
         {error && <p className="bad">{error}</p>}
         {notice && <p className="good">{notice}</p>}
       </section>
 
-      {result && phase === "spinning" && <Reel reel={result.reel} pickIndex={result.pickIndex} onDone={() => setPhase("revealed")} />}
+      {result && phase === "spinning" && !result.slots && (
+        <Reel reel={result.reel} pickIndex={result.pickIndex} onDone={() => setPhase("revealed")} />
+      )}
+      {result && phase === "spinning" && result.slots && <Slots result={result} onDone={() => setPhase("revealed")} />}
       {result && phase === "revealed" && <Reveal result={result} detail={detail} onChoose={choose} />}
 
       <p className="muted spin-footer">
@@ -226,6 +292,7 @@ function ReelCard({ game, won }: { game: SpinGame; won: boolean }) {
  */
 function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number; onDone: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState<number | null>(null);
   const [moving, setMoving] = useState(false);
   const [landed, setLanded] = useState(false);
@@ -246,9 +313,15 @@ function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number
         setOffset(center - pickIndex * STEP + jitter);
       }),
     );
-    const land = setTimeout(() => setLanded(true), SPIN_MS);
-    const done = setTimeout(onDone, SPIN_MS + 700);
+    const stopTicks = strip.current ? watchStrip(strip.current, "x", () => width / 2, STEP, () => tick()) : () => {};
+    const land = setTimeout(() => {
+      stopTicks();
+      setLanded(true);
+      celebrate(frame.current);
+    }, SPIN_MS);
+    const done = setTimeout(onDone, SPIN_MS + 900);
     return () => {
+      stopTicks();
       cancelAnimationFrame(a);
       clearTimeout(land);
       clearTimeout(done);
@@ -261,6 +334,7 @@ function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number
       <div className="reel-marker" />
       <div
         className="reel-strip"
+        ref={strip}
         style={{
           gap: GAP,
           transform: `translateX(${offset ?? 0}px)`,
@@ -270,6 +344,96 @@ function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number
         {reel.map((g, i) => (
           <ReelCard key={i} game={g} won={landed && i === pickIndex} />
         ))}
+      </div>
+    </div>
+  );
+}
+
+const CELL = 168;
+const CELL_GAP = 10;
+const CELL_STEP = CELL + CELL_GAP;
+const WINDOW_H = 300;
+/** When each of the three reels stops, in ms. */
+const SLOT_STOPS = [2200, 3300, 4600];
+
+/**
+ * Three vertical reels: genre, era, then the game. Each stops on the pick's value, one
+ * after another; the game reel only shows games matching the first two.
+ */
+function Slots({ result, onDone }: { result: SpinResult; onDone: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const strips = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+  const [moving, setMoving] = useState(false);
+  const [landed, setLanded] = useState(0);
+  const start = WINDOW_H / 2 - CELL / 2;
+  const end = start - result.pickIndex * CELL_STEP;
+
+  useEffect(() => {
+    box.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    setMoving(false);
+    setLanded(0);
+    const a = requestAnimationFrame(() => requestAnimationFrame(() => setMoving(true)));
+    const stops = strips.map((s, i) =>
+      s.current ? watchStrip(s.current, "y", () => WINDOW_H / 2, CELL_STEP, () => tick(1 + i * 0.25)) : () => {},
+    );
+    const timers = SLOT_STOPS.map((ms, i) =>
+      setTimeout(() => {
+        stops[i]();
+        setLanded(i + 1);
+        if (i < 2) thunk();
+        else celebrate(box.current);
+      }, ms),
+    );
+    timers.push(setTimeout(onDone, SLOT_STOPS[2] + 1100));
+    return () => {
+      cancelAnimationFrame(a);
+      stops.forEach((stop) => stop());
+      timers.forEach(clearTimeout);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result.pickId]);
+
+  const slots = result.slots!;
+  const reelStyle = (i: number) => ({
+    gap: CELL_GAP,
+    transform: `translateY(${moving ? end : start}px)`,
+    transition: moving ? `transform ${SLOT_STOPS[i]}ms cubic-bezier(0.15, 0.7, 0.2, 1)` : "none",
+  });
+  const captions = [
+    `${slots.genre.count.toLocaleString()} ${slots.genre.label} ${slots.genre.count === 1 ? "game" : "games"}`,
+    `${slots.era.count.toLocaleString()} from the ${slots.era.label}`,
+    result.game.name,
+  ];
+  return (
+    <div className="slots" ref={box} aria-label="Three-reel slot">
+      {[slots.genre.strip, slots.era.strip].map((labels, i) => (
+        <div className="slot" key={i}>
+          <div className="slot-window" style={{ height: WINDOW_H }}>
+            <div className="slot-strip" ref={strips[i]} style={reelStyle(i)}>
+              {labels.map((label, j) => (
+                <div key={j} className={`slot-cell text${landed > i && j === result.pickIndex ? " won" : ""}`} style={{ height: CELL }}>
+                  {label}
+                </div>
+              ))}
+            </div>
+          </div>
+          <p className={`slot-caption${landed > i ? " shown" : ""}`}>{captions[i]}</p>
+        </div>
+      ))}
+      <div className="slot">
+        <div className="slot-window" style={{ height: WINDOW_H }}>
+          <div className="slot-strip" ref={strips[2]} style={reelStyle(2)}>
+            {result.reel.map((g, j) => {
+              const src = imageUrl(g.appid, "capsule", g.img.capsule);
+              return (
+                <div key={j} className={`slot-cell${landed > 2 && j === result.pickIndex ? " won" : ""}`} style={{ height: CELL }}>
+                  {src ? <img src={src} alt="" /> : <div className="placeholder">{g.name}</div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <p className={`slot-caption${landed > 2 ? " shown" : ""}`}>{captions[2]}</p>
       </div>
     </div>
   );
@@ -322,6 +486,12 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
           </Link>
         </div>
         <p className="muted small">
+          {result.slots && (
+            <>
+              {result.slots.genre.label} ({result.slots.genre.count.toLocaleString()} in the pool) → {result.slots.era.label} (
+              {result.slots.era.count.toLocaleString()}) → this one.{" "}
+            </>
+          )}
           {result.seed ? (
             <>
               “{result.seed.phrase}” hashed to <code>{result.seed.digest}</code>, which rolled {result.seed.roll.toLocaleString()} of{" "}

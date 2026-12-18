@@ -47,12 +47,28 @@ Built in M3 (`server/src/randomizer.ts`). The server picks with `crypto.randomIn
    - **Tags:** any of / all of, listing only the tags present in the current pool, with counts. Store genres are folded into the matching tags.
    - **Collection:** pick only from one ("next games").
    - **Exclude VR:** leaves out Steam category 54 (VR Only). Category 53 (VR Supported) means a headset is optional, so those stay; category 31 is the older catch-all and is ignored.
+   - **Steam Deck:** `platforms.steam_deck_compat_category` from GetItems, stored as `apps.deck_compat` (3 Verified, 2 Playable, 1 Unsupported, 0 unknown). "Verified" keeps 3; "Verified or Playable" keeps 2 and 3. Games Steam hasn't rated are left out while the filter is on.
    - **Seed word:** replaces chance with SHA-256 of the normalized phrase. Same phrase and same pool, same game.
    - Max time to beat, and minimum review score.
 
+### Spin styles
+
+The pick is always the first draw (random or seeded), so the style changes what's shown, never which game wins: the same seed gives the same game in both.
+
+- **Reel:** 36 cards from the pool with the pick fifth from the end.
+- **Three-reel slot:** the genre reel lands on the pick's genre, the era reel on its release decade, and the game reel shows games sharing both (or failing that the genre, or any). A genre is the game's most-voted tag from a list of specific Steam genres (Metroidvania, Roguelike, Point & Click…); if it has none, a broad one (Action, Strategy…); else "Other". Decades come from `original_release_date`, or `steam_release_date` when Steam sends 0 for the original.
+
+## Daily snapshot
+
+Steam reports only lifetime totals, so history has to be recorded as it happens (`server/src/stats.ts`):
+
+- `play_log (steamid, day, appid, minutes)`: the owned-games sync compares each game's playtime with the stored value and adds the difference to the day the game was last played. A game played on several days between syncs counts it all on the last one. Games new to the library aren't logged, since their playtime may be years old.
+- `daily_stats (steamid, day, owned, unplayed, backlog, total_minutes)`: written after each owned-games sync; a later sync the same day replaces it. `backlog` is the unfiltered randomizer pool.
+- A day is the local date (`TZ`) five hours earlier, so a 1 am session counts toward the evening before.
+
 ## Data model
 
-Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`, `tiers`), so a multi-user instance would be possible later, e.g. with Sign in through Steam. Today it's single-user (`STEAM_ID`).
+Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`, `tiers`, `achievements`, `daily_stats`, `play_log`), so a multi-user instance would be possible later, e.g. with Sign in through Steam. Today it's single-user (`STEAM_ID`).
 
 ## Auth
 

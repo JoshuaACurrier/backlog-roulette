@@ -7,6 +7,8 @@ import {
   buildPool,
   clearHistory,
   clearMark,
+  eraOf,
+  genreOf,
   getSettings,
   history,
   normalizeSeed,
@@ -319,4 +321,77 @@ test("history: clearing it keeps Never and Not tonight marks", async () => {
   const res = await app.inject({ method: "DELETE", url: "/api/picks" });
   assert.deepEqual(res.json(), { ok: true, deleted: 1 });
   assert.equal((await app.inject({ method: "GET", url: "/api/picks" })).json().picks.length, 0);
+});
+
+test("pool: Steam Deck filter keeps Verified, or Verified and Playable; unknown ratings are out", async () => {
+  const db = fixture();
+  const set = db.prepare("UPDATE apps SET deck_compat = ? WHERE appid = ?");
+  set.run(3, 1);
+  set.run(2, 4);
+  set.run(1, 5);
+  set.run(0, 6);
+  assert.deepEqual(ids(db, { deck: "verified" }), [1]);
+  assert.deepEqual(ids(db, { deck: "playable" }), [1, 4]);
+
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  assert.equal((await app.inject({ url: "/api/pool?deck=verified" })).json().count, 1);
+  assert.equal((await app.inject({ url: "/api/pool?deck=bogus" })).json().count, 7, "an unknown value is no filter");
+  const s = await app.inject({ method: "POST", url: "/api/spin", payload: { deck: "playable" } });
+  assert.ok([1, 4].includes(s.json().game.appid));
+  assert.deepEqual(history(db, STEAM_ID)[0].filters, { deck: "playable" });
+  await app.close();
+});
+
+test("genre and era: descriptive tags are skipped, decades from the release date", () => {
+  const names = new Map([
+    [492, "Indie"],
+    [19, "Action"],
+    [4182, "Singleplayer"],
+    [1628, "Metroidvania"],
+    [1667, "Horror"],
+  ]);
+  assert.equal(genreOf([492, 19, 4182, 1628, 1667], names), "Metroidvania", "a specific genre beats a broad one");
+  assert.equal(genreOf([492, 19, 4182], names), "Action");
+  assert.equal(genreOf([492, 4182], names), "Other", "no genre at all");
+  assert.equal(genreOf([], names), "Untagged");
+  assert.equal(eraOf(Date.UTC(2014, 5, 1) / 1000), "2010s");
+  assert.equal(eraOf(Date.UTC(1999, 11, 31) / 1000), "1990s");
+  assert.equal(eraOf(null), "Undated");
+  assert.equal(eraOf(0), "Undated");
+});
+
+test("slots: same seed, same game as the strip; the genre and era reels land on the pick's", () => {
+  const db = fixture();
+  // Steam sends original_release_date 0 when it has none.
+  const year = (y: number) => JSON.stringify({ release: { original_release_date: 0, steam_release_date: Date.UTC(y, 0, 15) / 1000 } });
+  const setRelease = db.prepare("UPDATE apps SET items_json = ? WHERE appid = ?");
+  for (const [id, y] of [[1, 2004], [4, 2016], [5, 2018], [6, 2021], [7, 2009], [8, 2015], [12, 1998]]) setRelease.run(year(y), id);
+
+  for (const seed of ["banana", "rocket", "owl", "tuesday"]) {
+    const strip = spin(db, STEAM_ID, { seed }, NOW)!;
+    const slots = spin(db, STEAM_ID, { seed }, NOW, "slots")!;
+    assert.equal(slots.game.appid, strip.game.appid, `seed ${seed}`);
+    assert.equal(strip.slots, undefined);
+    const s = slots.slots!;
+    assert.equal(s.genre.strip[slots.pickIndex], s.genre.label);
+    assert.equal(s.era.strip[slots.pickIndex], s.era.label);
+    assert.equal(s.genre.strip.length, slots.reel.length);
+    assert.equal(slots.reel[slots.pickIndex].appid, slots.game.appid);
+    assert.ok(s.era.count >= 1 && s.era.count <= s.genre.count && s.genre.count <= slots.poolSize);
+  }
+
+  // Game 5 is a Horror game from the 2010s; the only other one in the pool is... none (1 is
+  // 2000s, 7 is 2000s), so its game reel falls back to the other Horror games.
+  const pool = buildPool(db, STEAM_ID, { tags: [1667] }, NOW).games.map((g) => g.appid);
+  assert.deepEqual(pool.sort(), [1, 5, 7]);
+  let checked = 0;
+  for (let i = 0; i < 200 && checked < 3; i++) {
+    const r = spin(db, STEAM_ID, { tags: [1667] }, NOW, "slots")!;
+    if (r.game.appid !== 5) continue;
+    checked++;
+    assert.deepEqual(r.slots!.genre, { ...r.slots!.genre, label: "Horror", count: 3 });
+    assert.deepEqual({ label: r.slots!.era.label, count: r.slots!.era.count }, { label: "2010s", count: 1 });
+    for (const [i, g] of r.reel.entries()) if (i !== r.pickIndex) assert.ok([1, 7].includes(g.appid));
+  }
+  assert.equal(checked, 3);
 });

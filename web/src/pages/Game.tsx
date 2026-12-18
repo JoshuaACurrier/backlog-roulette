@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetail, type Tier } from "../api";
+import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetail, type Tier, DECK_LABELS } from "../api";
 import { Link } from "../router";
 import { TierButtons } from "./Tiers";
 import { Lightbox } from "../Lightbox";
@@ -98,6 +98,14 @@ export function GamePage({ appid }: { appid: number }) {
             <dd>{formatDate(game.lastPlayed)}</dd>
             <dt>Released</dt>
             <dd>{game.release ?? "—"}</dd>
+            {game.deckCompat ? (
+              <>
+                <dt>Steam Deck</dt>
+                <dd>
+                  <span className={`deck-badge deck-${game.deckCompat}`}>{DECK_LABELS[game.deckCompat]?.replace("Deck ", "") ?? "Unknown"}</span>
+                </dd>
+              </>
+            ) : null}
             {game.metacritic !== null && (
               <>
                 <dt>Metacritic</dt>

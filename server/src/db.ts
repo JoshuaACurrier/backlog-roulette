@@ -141,6 +141,34 @@ CREATE TABLE achievements (
   PRIMARY KEY (steamid, appid)
 );
 `,
+  // 7: Steam Deck compatibility (store items fetched before this lack it, so they're marked
+  // stale for the crawl to refetch), and the daily snapshot: one row a day of library totals,
+  // and minutes played per game per day, from the difference between owned-games syncs.
+  `
+ALTER TABLE apps ADD COLUMN deck_compat INTEGER;
+UPDATE apps SET deck_compat = json_extract(items_json, '$.platforms.steam_deck_compat_category') WHERE items_json IS NOT NULL;
+UPDATE apps SET items_fetched_at = 1
+  WHERE items_fetched_at IS NOT NULL AND items_json IS NOT NULL AND json_extract(items_json, '$.platforms') IS NULL;
+
+CREATE TABLE daily_stats (
+  steamid       TEXT NOT NULL,
+  day           TEXT NOT NULL,
+  owned         INTEGER NOT NULL,
+  unplayed      INTEGER NOT NULL,
+  backlog       INTEGER NOT NULL,
+  total_minutes INTEGER NOT NULL,
+  recorded_at   INTEGER NOT NULL,
+  PRIMARY KEY (steamid, day)
+);
+
+CREATE TABLE play_log (
+  steamid TEXT NOT NULL,
+  day     TEXT NOT NULL,
+  appid   INTEGER NOT NULL,
+  minutes INTEGER NOT NULL,
+  PRIMARY KEY (steamid, day, appid)
+);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

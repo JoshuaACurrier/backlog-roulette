@@ -36,6 +36,7 @@ export interface SyncStatus {
     tags: number;
   };
   images: { images: number; bytes: number; maxBytes: number };
+  snapshots?: { days: number; since: string | null; playLogDays: number };
 }
 
 export interface LibraryGame {
@@ -80,6 +81,8 @@ export interface GameDetail {
   screenshots: { index: number; full: string }[];
   metacritic: number | null;
   website: string | null;
+  /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
+  deckCompat: number | null;
   img: { capsule: string | null; header: string | null; hero: string | null };
   storeLoaded: boolean;
   tier: Tier | null;
@@ -142,7 +145,20 @@ export interface SpinResult {
   pickIndex: number;
   poolSize: number;
   seed?: { phrase: string; digest: string; roll: number };
+  slots?: { genre: SlotReel; era: SlotReel };
 }
+
+export interface SlotReel {
+  label: string;
+  strip: string[];
+  count: number;
+}
+
+export type SpinStyle = "strip" | "slots";
+
+export type DeckFilter = "verified" | "playable";
+
+export const DECK_LABELS: Record<number, string> = { 3: "Deck Verified", 2: "Deck Playable", 1: "Deck Unsupported" };
 
 export type Outcome = "play" | "reroll" | "not_tonight" | "never";
 
@@ -152,6 +168,7 @@ export interface SpinFilters {
   collection?: string;
   includeHidden?: boolean;
   excludeVr?: boolean;
+  deck?: DeckFilter;
   seed?: string;
 }
 

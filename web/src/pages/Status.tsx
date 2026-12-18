@@ -107,6 +107,16 @@ export function StatusPage() {
                 {status.images.images.toLocaleString()} images · {megabytes(status.images.bytes)} of {megabytes(status.images.maxBytes)}
               </span>
             </li>
+            {status.snapshots && (
+              <li>
+                <span>Daily snapshot</span>
+                <span className="muted">
+                  {status.snapshots.days
+                    ? `${status.snapshots.days.toLocaleString()} ${status.snapshots.days === 1 ? "day" : "days"} since ${status.snapshots.since}`
+                    : "starts with the next sync"}
+                </span>
+              </li>
+            )}
           </ul>
           {status.jobs.length > 0 && (
             <ul className="collections jobs">

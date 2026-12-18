@@ -155,6 +155,18 @@ Checks:
 - Empty and error states for a private profile, a missing key, no collections yet, and a crawl still running.
 - Optional later: push-driven deploys (CI calls an authenticated webhook on the host, which pulls the new image).
 
+## v0.7: snapshot, Deck filter, sound and the slot
+
+**Status:** built (v0.7.0, schema version 7). The first of four releases requested after v0.6 (see the README roadmap).
+
+- **Daily snapshot:** `daily_stats` and `play_log`, written by the owned-games sync. Recording starts at the first sync after the upgrade, so it ships first. The Status page shows how many days have been recorded.
+- **Steam Deck filter:** GetItems now asks for platforms. Migration 7 adds `apps.deck_compat` and marks store items fetched without platform data as stale, so the next crawl refetches them (about 35 requests for 1,700 games). Until then the Deck filter matches fewer games.
+- **Sound and confetti:** WebAudio ticks as cards pass the pointer (read from the strip's live transform), a thunk as each slot reel stops, a chime on the win, and a canvas confetti burst. Sound and confetti each have a switch, kept in the browser; confetti is off under reduced motion.
+- **Three-reel slot:** `POST /api/spin` takes `style: "slots"` and returns genre and era strips that stop at the pick's index.
+- **Fix:** Steam sends `original_release_date: 0` when it has no original date; release dates now fall back to the Steam release date (this also fixes the release column on some game pages).
+
+**Check after deploy:** schema version 7; the store-items job refetches about 1,700 items once; `/api/pool?deck=verified` returns fewer games than the full pool; the next owned-games sync writes a `daily_stats` row (Status shows "1 day since …").
+
 ## Environment variables added by this plan
 
 | Variable | Default | Purpose |

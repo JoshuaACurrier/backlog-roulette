@@ -21,6 +21,7 @@ function filterSummary(h: HistoryEntry, names: Names): string | null {
   if (f.tags?.length) parts.push(f.tags.map((t) => tagNames.get(t) ?? `tag ${t}`).join(f.tagMode === "all" ? " + " : " / "));
   if (f.includeHidden) parts.push("hidden included");
   if (f.excludeVr) parts.push("no VR");
+  if (f.deck) parts.push(f.deck === "verified" ? "Deck Verified" : "Deck Verified or Playable");
   if (f.seed) parts.push(`seeded “${f.seed}”`);
   return parts.join(" · ") || null;
 }

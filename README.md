@@ -2,9 +2,9 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: complete (v0.6).** This is a finished personal project. It does what it set out to do and runs every day on a home server. Ideas that were never built are listed under [Not built](#not-built).
+> **Status: v0.7, growing again.** A personal project that runs every day on a home server. It was called done at v0.6, then a second round of features started; what's coming is under [Roadmap](#roadmap), and ideas that were dropped are under [Not built](#not-built).
 
-> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (63 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (70 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
@@ -12,13 +12,15 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 - **Game pages:** artwork, developer and publisher, description, tags, playtime, a screenshot viewer with side arrows (and arrow keys or swipe), and your **achievements**: progress, unlock dates, how rare each one is, and the locked ones ordered from the most commonly earned. Hidden achievements stay hidden until you reveal them.
 - **The randomizer.**
   - It picks from games you've never launched, minus the collections that mean "done" or "no thanks". Those are detected by name and can be edited.
-  - Hidden games are left out unless you turn them on. **Exclude VR** leaves out games that need a headset; games where VR is optional stay in.
+  - Hidden games are left out unless you turn them on. **Exclude VR** leaves out games that need a headset; games where VR is optional stay in. A **Steam Deck** filter keeps only Deck Verified games, or Verified and Playable ones.
   - Narrow it by tag ("a random Adventure game") or by collection ("next games").
   - **Seed word:** type a word and it decides the spin instead of chance. The same word on the same pool always lands on the same game, and the reveal shows the hash and roll it came from.
-  - A slot reel runs past the pick and stops at a random point inside it, then the game's artwork and details fill the screen.
+  - Two ways to spin. The **reel** runs past the pick and stops at a random point inside it. The **three-reel slot** lands on a genre, then a decade, then a game from both. Either way the game is picked first, so the style changes the show, not the odds.
+  - Reel ticks, a win chime and confetti, each with its own on/off switch. Confetti stays off when your system asks for reduced motion.
   - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**. Every pick is kept in a history, which you can clear; Never and Not tonight marks survive a clear.
 - **Tier list.** Rank games into S, A, B, C, F and Never again by dragging them from a searchable tray to the exact spot you want, or by clicking a game and choosing its tier, which also works on a phone. Each row shows the top of its tier, and a "+N" tile opens the whole tier, where you can drag to reorder. Never again games are never offered by the randomizer. Every game page has the same tier buttons.
 - **Steam collections, including dynamic ones**, synced from your PC by a small script.
+- **Daily snapshot.** Each nightly sync records your library totals and the minutes each game gained that day, for the coming Stats page. Steam only reports totals, so this history starts the day it's switched on.
 - **Clear setup messages** when something is missing: no Steam key, a private profile, the first sync still running, no collections imported yet.
 - **Self-hosted, single container, SQLite.** Nightly backups, optional failure alerts, and an optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
 
@@ -106,15 +108,24 @@ The project was built in milestones over a few sessions of conversation with Cla
 - **M3** Randomizer: pool rules, tag picker, Include hidden, reel animation, reveal, history, settings
 - **M3.5** Seed words, Exclude VR, a reel that stops mid-strip, the tier list, artwork links, the screenshot viewer
 - **M4** Achievements, reordering within a tier, setup messages
+- **v0.7** Daily snapshot, Steam Deck filter, reel sound and confetti, three-reel slot
 
 A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
+
+### Roadmap
+
+Requested after v0.6, in build order:
+
+- **v0.8** Taste-weighted spins (favour backlog games that share tags with your S and A tiers), bracket night (16 unplayed games, head to head, down to tonight's game), and this-or-that ranking (quick two-game comparisons that slot unranked games into the tier list)
+- **v0.9** A shareable tier list image, and a Stats page: what you buy vs. what you play, give it another shot, your library by era, backlog over time, spin follow-through
+- **v1.0** Wrapped: a monthly or yearly recap card
 
 ### Not built
 
 - How Long To Beat times. HLTB has no public API, and its site turns away anything that doesn't identify as a web browser. Getting around that would mean disguising the server as a browser, so it was left out.
 - Checking the dynamic-collection counts against the Steam client. Two details of how Steam stores dynamic collections were inferred rather than documented; see [docs/DESIGN.md](docs/DESIGN.md).
 
-Pull requests are welcome, but this is a personal project and isn't actively developed.
+Pull requests are welcome, but this is a personal project, built when the owner wants something new.
 
 ## License
 

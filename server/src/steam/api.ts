@@ -135,7 +135,10 @@ export interface StoreItem {
     franchises?: { name: string }[];
   };
   assets?: Record<string, string | number> & { asset_url_format?: string };
+  /** original_release_date is 0, not missing, when Steam has none: read it with ||. */
   release?: { steam_release_date?: number; original_release_date?: number };
+  /** steam_deck_compat_category: 3 Verified, 2 Playable, 1 Unsupported, 0 Unknown. */
+  platforms?: { steam_deck_compat_category?: number; [key: string]: unknown };
   [key: string]: unknown;
 }
 
@@ -157,6 +160,7 @@ export async function getStoreItems(appids: number[], signal?: AbortSignal, coun
       include_assets: true,
       include_release: true,
       include_categories: true,
+      include_platforms: true,
     },
   };
   const body = (await getJson(API, "IStoreBrowseService/GetItems/v1/", { input_json: JSON.stringify(input) }, signal)) as {

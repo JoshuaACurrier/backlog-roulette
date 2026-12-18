@@ -188,7 +188,7 @@ export function libraryListing(db: Db, steamId: string, versions: (appid: number
     let release: number | null = null;
     if (r.items_json) {
       const rel = (JSON.parse(r.items_json) as { release?: { steam_release_date?: number; original_release_date?: number } }).release;
-      release = rel?.original_release_date ?? rel?.steam_release_date ?? null;
+      release = rel?.original_release_date || rel?.steam_release_date || null;
     }
     return {
       appid: r.appid,
@@ -263,6 +263,8 @@ export interface GameDetail {
   screenshots: { index: number; full: string }[];
   metacritic: number | null;
   website: string | null;
+  /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
+  deckCompat: number | null;
   img: LibraryGame["img"] & { hero: string | null };
   /** False until the store page has been fetched. */
   storeLoaded: boolean;
@@ -276,7 +278,7 @@ export function gameDetail(
 ): GameDetail | null {
   const r = db
     .prepare(
-      `SELECT a.appid, a.name, a.type, a.tag_ids_json, a.items_json, a.store_json, o.playtime_minutes, o.last_played, o.steamid
+      `SELECT a.appid, a.name, a.type, a.tag_ids_json, a.items_json, a.store_json, a.deck_compat, o.playtime_minutes, o.last_played, o.steamid
        FROM apps a LEFT JOIN owned_games o ON o.appid = a.appid AND o.steamid = ? WHERE a.appid = ?`,
     )
     .get(steamId, appid) as
@@ -287,6 +289,7 @@ export function gameDetail(
         tag_ids_json: string | null;
         items_json: string | null;
         store_json: string | null;
+        deck_compat: number | null;
         playtime_minutes: number | null;
         last_played: number | null;
         steamid: string | null;
@@ -313,7 +316,7 @@ export function gameDetail(
     })
     .map((c) => ({ id: c.id, name: c.name }));
 
-  const releaseUnix = items?.release?.original_release_date ?? items?.release?.steam_release_date;
+  const releaseUnix = items?.release?.original_release_date || items?.release?.steam_release_date;
   return {
     appid,
     name: r.name,
@@ -332,6 +335,7 @@ export function gameDetail(
     screenshots: (store?.screenshots ?? []).map((s, index) => ({ index, full: s.path_full })),
     metacritic: store?.metacritic?.score ?? null,
     website: store?.website ?? null,
+    deckCompat: r.deck_compat,
     img: versions(appid, r.items_json),
     storeLoaded: store !== null,
   };
