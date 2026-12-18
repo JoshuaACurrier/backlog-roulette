@@ -417,6 +417,14 @@ export function history(db: Db, steamId: string, limit = 100, before?: number): 
   });
 }
 
+/**
+ * Deletes the whole spin history. Never and Not tonight marks are kept (they live in
+ * exclusions), so clearing the history doesn't bring back games that were ruled out.
+ */
+export function clearHistory(db: Db, steamId: string): number {
+  return Number(db.prepare("DELETE FROM picks WHERE steamid = ?").run(steamId).changes);
+}
+
 export interface Mark {
   appid: number;
   name: string;

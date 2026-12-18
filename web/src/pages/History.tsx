@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatPlaytime, getJson, imageUrl, OUTCOME_LABELS, type HistoryEntry } from "../api";
+import { formatPlaytime, getJson, imageUrl, OUTCOME_LABELS, sendJson, type HistoryEntry } from "../api";
 import { Link } from "../router";
 import { loadLibrary } from "./Library";
 
@@ -52,6 +52,23 @@ export function HistoryPage() {
     );
   }, []);
 
+  const clear = async () => {
+    if (
+      !window.confirm(
+        "Clear your whole spin history? This can't be undone. Games you marked Never or Not tonight stay out of the pool; undo those in Settings.",
+      )
+    ) {
+      return;
+    }
+    try {
+      await sendJson("DELETE", "/api/picks");
+      setPicks([]);
+      setMore(false);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
   if (error) return <p className="bad">{error}</p>;
   if (!picks) return <p className="muted">Loading…</p>;
   if (!picks.length) {
@@ -64,7 +81,12 @@ export function HistoryPage() {
 
   return (
     <div className="history">
-      <h2>History</h2>
+      <div className="history-head">
+        <h2>History</h2>
+        <button className="secondary danger" onClick={clear}>
+          Clear history
+        </button>
+      </div>
       <ul className="history-list">
         {picks.map((h) => {
           const header = imageUrl(h.appid, "header", h.img.header);

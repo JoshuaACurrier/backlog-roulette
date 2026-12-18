@@ -4,7 +4,7 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 
 > **Status: complete (v0.6).** This is a finished personal project. It does what it set out to do and runs every day on a home server. Ideas that were never built are listed under [Not built](#not-built).
 
-> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (62 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (63 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
@@ -16,7 +16,7 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
   - Narrow it by tag ("a random Adventure game") or by collection ("next games").
   - **Seed word:** type a word and it decides the spin instead of chance. The same word on the same pool always lands on the same game, and the reveal shows the hash and roll it came from.
   - A slot reel runs past the pick and stops at a random point inside it, then the game's artwork and details fill the screen.
-  - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**, and every pick is kept in a history.
+  - Then choose **Play** (launches in Steam), **Reroll**, **Not tonight** or **Never**. Every pick is kept in a history, which you can clear; Never and Not tonight marks survive a clear.
 - **Tier list.** Rank games into S, A, B, C, F and Never again by dragging them from a searchable tray to the exact spot you want, or by clicking a game and choosing its tier, which also works on a phone. Each row shows the top of its tier, and a "+N" tile opens the whole tier, where you can drag to reorder. Never again games are never offered by the randomizer. Every game page has the same tier buttons.
 - **Steam collections, including dynamic ones**, synced from your PC by a small script.
 - **Clear setup messages** when something is missing: no Steam key, a private profile, the first sync still running, no collections imported yet.

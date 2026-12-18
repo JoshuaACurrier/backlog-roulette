@@ -12,6 +12,7 @@ import { trimDetails } from "./sync/store.js";
 import {
   activeMarks,
   buildPool,
+  clearHistory,
   clearMark,
   getSettings,
   history,
@@ -31,7 +32,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.6.0";
+const VERSION = "0.6.1";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -285,6 +286,13 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     if (!steamId) return;
     const before = req.query.before ? Number(req.query.before) : undefined;
     return { picks: history(db, steamId, Number(req.query.limit ?? 100) || 100, Number.isInteger(before) ? before : undefined) };
+  });
+
+  /** Clears the spin history; Never and Not tonight marks stay. */
+  app.delete("/api/picks", async (_req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    return { ok: true, deleted: clearHistory(db, steamId) };
   });
 
   /** Games kept out by Never and Not tonight. */

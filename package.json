@@ -1,6 +1,6 @@
 {
   "name": "backlog-roulette",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Self-hosted Steam library browser and backlog randomizer that knows your Steam collections.",
   "license": "MIT",
   "private": true,

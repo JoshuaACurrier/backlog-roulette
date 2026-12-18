@@ -5,6 +5,7 @@ import { storeOwnedGames } from "../src/sync/owned.js";
 import {
   activeMarks,
   buildPool,
+  clearHistory,
   clearMark,
   getSettings,
   history,
@@ -300,4 +301,22 @@ test("routes: tier placement takes a before game", async () => {
     [1, 2],
     [4, 3],
   ]);
+});
+
+test("history: clearing it keeps Never and Not tonight marks", async () => {
+  const db = fixture();
+  const a = spin(db, STEAM_ID, {}, NOW)!;
+  setOutcome(db, STEAM_ID, a.pickId, "never", NOW);
+  spin(db, STEAM_ID, {}, NOW);
+  assert.equal(history(db, STEAM_ID).length, 2);
+  assert.equal(clearHistory(db, STEAM_ID), 2);
+  assert.deepEqual(history(db, STEAM_ID), []);
+  assert.ok(!ids(db).includes(a.game.appid), "the Never game stays out of the pool");
+  assert.equal(activeMarks(db, STEAM_ID, NOW).length, 1);
+
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  spin(db, STEAM_ID, {}, NOW);
+  const res = await app.inject({ method: "DELETE", url: "/api/picks" });
+  assert.deepEqual(res.json(), { ok: true, deleted: 1 });
+  assert.equal((await app.inject({ method: "GET", url: "/api/picks" })).json().picks.length, 0);
 });

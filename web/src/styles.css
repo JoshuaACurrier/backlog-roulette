@@ -1429,3 +1429,14 @@ button.play {
 .setup-note.info {
   border-color: rgba(245, 184, 61, 0.35);
 }
+
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.history-head h2 {
+  margin: 0;
+}
