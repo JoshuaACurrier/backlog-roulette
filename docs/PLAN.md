@@ -167,6 +167,16 @@ Checks:
 
 **Check after deploy:** schema version 7; the store-items job refetches about 1,700 items once; `/api/pool?deck=verified` returns fewer games than the full pool; the next owned-games sync writes a `daily_stats` row (Status shows "1 day since …").
 
+## v0.8: taste, brackets and quick rank
+
+**Status:** built (v0.8.0, no schema change).
+
+- **Taste-weighted spins** (`taste: true` on `/api/spin` and `/api/bracket`; `/api/pool` reports `taste.ranked`). A 409 explains when fewer than 10 games are ranked. The reveal shows the pick's chance against an average game's and the tags behind it.
+- **Bracket night** (`POST /api/bracket`, `POST /api/bracket/winner`): a third mode next to Reel and Three-reel slot. Arrow keys or clicks; Back undoes the last choice; Stop leaves.
+- **Quick rank** on the tier list (the button shows how many played games are unranked), and "Rank it by comparing" in a game's tier picker. Arrow keys or clicks, Back, Skip, Never again.
+
+**Check after deploy:** health shows 0.8.0; `/api/pool` includes `taste` with the real ranked count (118). The rest is Josh in the browser: a taste-weighted spin, a bracket, and a few Quick rank answers.
+
 ## Environment variables added by this plan
 
 | Variable | Default | Purpose |

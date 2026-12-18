@@ -21,12 +21,17 @@ import {
   setOutcome,
   SettingsError,
   spin,
+  bracket,
+  BRACKET_SIZE,
+  BracketError,
+  bracketWinner,
   DECK_FILTERS,
   type DeckFilter,
   type Outcome,
   type SpinFilters,
 } from "./randomizer.js";
 import { snapshotSummary } from "./stats.js";
+import { MIN_RANKED, rankedCount, TasteError } from "./taste.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { AchievementsError, AchievementStore } from "./achievements.js";
 import { jobStates } from "./sync/scheduler.js";
@@ -35,7 +40,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -222,6 +227,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       excludeVr: flag(raw.excludeVr),
       deck: DECK_FILTERS.includes(raw.deck as DeckFilter) ? (raw.deck as DeckFilter) : undefined,
       seed: typeof raw.seed === "string" && raw.seed.trim() ? raw.seed.slice(0, 200) : undefined,
+      taste: flag(raw.taste),
     };
   };
   const flag = (v: unknown) => v === true || v === "1" || v === "true";
@@ -266,15 +272,53 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       .filter(([id]) => names.has(id))
       .sort((a, b) => b[1] - a[1] || names.get(a[0])!.localeCompare(names.get(b[0])!))
       .map(([id, count]) => ({ id, name: names.get(id)!, count }));
-    return { count: pool.games.length, tags, skippedExclusions: pool.skippedExclusions };
+    return {
+      count: pool.games.length,
+      tags,
+      skippedExclusions: pool.skippedExclusions,
+      taste: { ranked: rankedCount(db, steamId), minimum: MIN_RANKED },
+    };
   });
 
   app.post<{ Body: Record<string, unknown> }>("/api/spin", async (req, reply) => {
     const steamId = needSteamId(reply);
     if (!steamId) return;
-    const result = spin(db, steamId, parseFilters(req.body), undefined, req.body?.style === "slots" ? "slots" : "strip");
+    let result;
+    try {
+      result = spin(db, steamId, parseFilters(req.body), undefined, req.body?.style === "slots" ? "slots" : "strip");
+    } catch (err) {
+      if (err instanceof TasteError) return reply.code(409).send({ error: err.message });
+      throw err;
+    }
     if (!result) return reply.code(409).send({ error: "No games match these filters" });
     return result;
+  });
+
+  /** Bracket night: games for a bracket now; the winner is recorded as a pick when it's decided. */
+  app.post<{ Body: Record<string, unknown> }>("/api/bracket", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    try {
+      const b = bracket(db, steamId, parseFilters(req.body), undefined, Number(req.body?.size) || BRACKET_SIZE);
+      if (!b) return reply.code(409).send({ error: "A bracket needs at least 2 games in the pool" });
+      return b;
+    } catch (err) {
+      if (err instanceof TasteError) return reply.code(409).send({ error: err.message });
+      throw err;
+    }
+  });
+
+  app.post<{ Body: Record<string, unknown> }>("/api/bracket/winner", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const appid = Number(req.body?.appid);
+    if (!Number.isInteger(appid) || appid <= 0) return reply.code(400).send({ error: "appid must be a game's ID" });
+    try {
+      return bracketWinner(db, steamId, appid, Number(req.body?.size), parseFilters(req.body));
+    } catch (err) {
+      if (err instanceof BracketError) return reply.code(409).send({ error: err.message });
+      throw err;
+    }
   });
 
   app.post<{ Params: { id: string }; Body: { outcome?: string } }>("/api/picks/:id/outcome", async (req, reply) => {

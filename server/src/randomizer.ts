@@ -5,6 +5,7 @@ import { defaultExcludedCollectionIds, type SteamCollection } from "./steam/coll
 import { evaluateDynamic } from "./steam/dynamic.js";
 import { imageVersions } from "./images.js";
 import { loadAppFacts } from "./library.js";
+import { MIN_RANKED, strongestTags, TasteError, tasteModel, tasteWeights, weightedIndex } from "./taste.js";
 
 /**
  * The backlog randomizer (docs/DESIGN.md, "Randomizer pool"):
@@ -135,6 +136,10 @@ export interface SpinFilters {
   deck?: DeckFilter;
   /** A phrase that decides the spin instead of chance (spins only, not the pool). */
   seed?: string;
+  /** Lean the spin toward games like the ones ranked high in the tier list (spins only). */
+  taste?: boolean;
+  /** Recorded on picks that won a bracket: its size. */
+  bracket?: number;
 }
 
 export const DECK_FILTERS = ["verified", "playable"] as const;
@@ -250,6 +255,8 @@ export interface SpinResult {
   seed?: { phrase: string; digest: string; roll: number };
   /** For the three-reel slot: the genre and era reels, which stop at pickIndex too. */
   slots?: SlotReels;
+  /** For a taste-weighted spin: the pick's chance against an average game's, and why. */
+  taste?: { boost: number; liked: string[]; disliked: string[] };
 }
 
 export interface SlotReel {
@@ -360,7 +367,25 @@ export function spin(
   const seeded = phrase ? seededDraws(phrase) : null;
   const draw = seeded ? seeded.next : randomInt;
   // The pick is always the first draw, so the style changes the show, never the game.
-  const pickAt = draw(games.length);
+  let pickAt: number;
+  let taste: SpinResult["taste"];
+  if (filters.taste) {
+    const model = tasteModel(db, steamId);
+    if (model.ranked < MIN_RANKED) {
+      throw new TasteError(`Rank at least ${MIN_RANKED} games in the tier list for a taste-weighted spin (${model.ranked} so far)`);
+    }
+    const weights = tasteWeights(games, model);
+    pickAt = weightedIndex(weights, draw);
+    const names = tagNameMap(db);
+    const named = (ids: number[]) => ids.map((t) => names.get(t)).filter((n): n is string => !!n);
+    taste = {
+      boost: Math.round(weights[pickAt] * 100) / 100,
+      liked: named(strongestTags(games[pickAt].tags, model, 1)),
+      disliked: named(strongestTags(games[pickAt].tags, model, -1)),
+    };
+  } else {
+    pickAt = draw(games.length);
+  }
   const pick = games[pickAt];
 
   // The reel shows other games from the same pool (repeats allowed when it's small), with
@@ -384,29 +409,132 @@ export function spin(
     reel.push(spinGame(db, g.appid, g.name));
   }
 
-  const playtime = db.prepare("SELECT playtime_minutes FROM owned_games WHERE steamid = ? AND appid = ?").get(steamId, pick.appid) as {
-    playtime_minutes: number;
-  };
-  const cleanFilters = {
-    ...(filters.tags?.length ? { tags: filters.tags, tagMode: filters.tagMode ?? "any" } : {}),
-    ...(filters.collection ? { collection: filters.collection } : {}),
-    ...(filters.includeHidden ? { includeHidden: true } : {}),
-    ...(filters.excludeVr ? { excludeVr: true } : {}),
-    ...(filters.deck ? { deck: filters.deck } : {}),
-    ...(phrase ? { seed: phrase } : {}),
-  };
-  const res = db
-    .prepare("INSERT INTO picks (steamid, appid, picked_at, playtime_at_pick, filters_json) VALUES (?, ?, ?, ?, ?)")
-    .run(steamId, pick.appid, now, playtime.playtime_minutes, Object.keys(cleanFilters).length ? JSON.stringify(cleanFilters) : null);
   return {
-    pickId: Number(res.lastInsertRowid),
+    pickId: recordPick(db, steamId, pick.appid, { ...filters, seed: phrase || undefined }, now),
     game,
     reel,
     pickIndex,
     poolSize: games.length,
     ...(seeded ? { seed: { phrase, digest: seeded.digest, roll: pickAt + 1 } } : {}),
     ...(slots ? { slots } : {}),
+    ...(taste ? { taste } : {}),
   };
+}
+
+/** Adds a pick to the history, with the filters it was drawn under. Returns its ID. */
+function recordPick(db: Db, steamId: string, appid: number, filters: SpinFilters & { bracket?: number }, now: number): number {
+  const playtime = db.prepare("SELECT playtime_minutes FROM owned_games WHERE steamid = ? AND appid = ?").get(steamId, appid) as {
+    playtime_minutes: number;
+  };
+  const clean = {
+    ...(filters.tags?.length ? { tags: filters.tags, tagMode: filters.tagMode ?? "any" } : {}),
+    ...(filters.collection ? { collection: filters.collection } : {}),
+    ...(filters.includeHidden ? { includeHidden: true } : {}),
+    ...(filters.excludeVr ? { excludeVr: true } : {}),
+    ...(filters.deck ? { deck: filters.deck } : {}),
+    ...(filters.seed ? { seed: filters.seed } : {}),
+    ...(filters.taste ? { taste: true } : {}),
+    ...(filters.bracket ? { bracket: filters.bracket } : {}),
+  };
+  const res = db
+    .prepare("INSERT INTO picks (steamid, appid, picked_at, playtime_at_pick, filters_json) VALUES (?, ?, ?, ?, ?)")
+    .run(steamId, appid, now, playtime.playtime_minutes, Object.keys(clean).length ? JSON.stringify(clean) : null);
+  return Number(res.lastInsertRowid);
+}
+
+// --- Bracket night ---
+
+export interface BracketGame extends SpinGame {
+  tags: string[];
+  year: number | null;
+  deckCompat: number | null;
+}
+
+export interface Bracket {
+  /** In seeding order: game 0 meets game 1, 2 meets 3, and so on. */
+  games: BracketGame[];
+  poolSize: number;
+  seed?: { phrase: string; digest: string };
+}
+
+/** Biggest bracket: four rounds. */
+export const BRACKET_SIZE = 16;
+
+/**
+ * Draws games for a bracket: 16, or the largest power of two the pool allows (at least 2;
+ * null below that). Random, seeded, or leaning on the tier list like a spin. Nothing is
+ * recorded until the winner is (bracketWinner).
+ */
+export function bracket(db: Db, steamId: string, filters: SpinFilters = {}, now = nowSeconds(), size = BRACKET_SIZE): Bracket | null {
+  const { games } = buildPool(db, steamId, filters, now);
+  const n = 2 ** Math.floor(Math.log2(Math.min(Math.max(size, 2), BRACKET_SIZE, games.length || 1)));
+  if (games.length < 2 || n < 2) return null;
+  const phrase = filters.seed ? normalizeSeed(filters.seed) : "";
+  const seeded = phrase ? seededDraws(phrase) : null;
+  const draw = seeded ? seeded.next : randomInt;
+  let weights: number[] | null = null;
+  if (filters.taste) {
+    const model = tasteModel(db, steamId);
+    if (model.ranked < MIN_RANKED) {
+      throw new TasteError(`Rank at least ${MIN_RANKED} games in the tier list for a taste-weighted bracket (${model.ranked} so far)`);
+    }
+    weights = tasteWeights(games, model);
+  }
+  const left = games.map((g, i) => ({ g, w: weights?.[i] ?? 1 }));
+  const chosen: PoolGame[] = [];
+  while (chosen.length < n) {
+    const i = weights ? weightedIndex(left.map((x) => x.w), draw) : draw(left.length);
+    chosen.push(left.splice(i, 1)[0].g);
+  }
+
+  const names = tagNameMap(db);
+  const info = db.prepare(
+    `SELECT a.items_json, a.deck_compat,
+            COALESCE(NULLIF(json_extract(a.items_json, '$.release.original_release_date'), 0),
+                     json_extract(a.items_json, '$.release.steam_release_date')) AS released
+     FROM apps a WHERE a.appid = ?`,
+  );
+  return {
+    games: chosen.map((g) => {
+      const r = info.get(g.appid) as { items_json: string | null; deck_compat: number | null; released: number | null };
+      return {
+        appid: g.appid,
+        name: g.name,
+        img: imageVersions(g.appid, r.items_json),
+        tags: g.tags.map((t) => names.get(t)).filter((x): x is string => !!x).slice(0, 4),
+        year: r.released ? new Date(r.released * 1000).getUTCFullYear() : null,
+        deckCompat: r.deck_compat,
+      };
+    }),
+    poolSize: games.length,
+    ...(seeded ? { seed: { phrase, digest: seeded.digest } } : {}),
+  };
+}
+
+export class BracketError extends Error {}
+
+/**
+ * Records a bracket's winner as a pick, like a spin's. The game must still be in the pool
+ * for the same filters, so a stale or edited request can't slip in a ruled-out game.
+ */
+export function bracketWinner(db: Db, steamId: string, appid: number, size: number, filters: SpinFilters = {}, now = nowSeconds()): SpinResult {
+  const { games } = buildPool(db, steamId, filters, now);
+  const pick = games.find((g) => g.appid === appid);
+  if (!pick) throw new BracketError("That game isn't in the pool for these filters");
+  const game = spinGame(db, pick.appid, pick.name);
+  const bracketSize = [2, 4, 8, 16].includes(size) ? size : BRACKET_SIZE;
+  const phrase = filters.seed ? normalizeSeed(filters.seed) : "";
+  return {
+    pickId: recordPick(db, steamId, appid, { ...filters, seed: phrase || undefined, bracket: bracketSize }, now),
+    game,
+    reel: [game],
+    pickIndex: 0,
+    poolSize: games.length,
+  };
+}
+
+function tagNameMap(db: Db): Map<number, string> {
+  return new Map((db.prepare("SELECT tagid, name FROM tags").all() as { tagid: number; name: string }[]).map((t) => [t.tagid, t.name]));
 }
 
 /**
@@ -420,9 +548,7 @@ function slotReels(
   pick: PoolGame,
   draw: (n: number) => number,
 ): { reels: SlotReels; others: PoolGame[] } {
-  const tagNames = new Map(
-    (db.prepare("SELECT tagid, name FROM tags").all() as { tagid: number; name: string }[]).map((t) => [t.tagid, t.name]),
-  );
+  const tagNames = tagNameMap(db);
   const releases = new Map(
     (
       db

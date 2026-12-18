@@ -12,22 +12,33 @@ import {
   type SpinResult,
   type SpinStyle,
   type DeckFilter,
+  type Bracket,
+  type BracketGame,
+  DECK_LABELS,
 } from "../api";
 import { chime, confetti, CONFETTI_KEY, prefOn, reducedMotion, SOUND_KEY, thunk, tick, unlockAudio, watchStrip } from "../fx";
 import { Link, useQueryState } from "../router";
 import { SetupNotices } from "../SetupNotices";
 
-const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0", deck: "" };
+const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0", deck: "", taste: "0" };
 /** "Exclude VR" and the Deck filter stick between visits: they're about the hardware at hand. */
 const VR_KEY = "br.excludeVr";
 const DECK_KEY = "br.deck";
 const STYLE_KEY = "br.spinStyle";
+const TASTE_KEY = "br.taste";
 const CARD = 150;
 const GAP = 12;
 const STEP = CARD + GAP;
 const SPIN_MS = 4200;
 
-type Phase = "idle" | "spinning" | "revealed";
+type Phase = "idle" | "spinning" | "bracket" | "revealed";
+/** How the game is chosen: a reel, the three-reel slot, or a bracket you play through. */
+type Mode = SpinStyle | "bracket";
+const MODES: { id: Mode; label: string }[] = [
+  { id: "strip", label: "Reel" },
+  { id: "slots", label: "Three-reel slot" },
+  { id: "bracket", label: "Bracket" },
+];
 
 /** The win, after the last reel stops (or at once with reduced motion). */
 function celebrate(near?: Element | null) {
@@ -47,7 +58,7 @@ function usePref(key: string): [boolean, (on: boolean) => void] {
 }
 
 export function SpinPage() {
-  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "" });
+  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "", taste: localStorage.getItem(TASTE_KEY) ?? "0" });
   const filters: SpinFilters = useMemo(
     () => ({
       tags: q.tags ? q.tags.split(",").map(Number).filter(Boolean) : [],
@@ -56,12 +67,13 @@ export function SpinPage() {
       includeHidden: q.hidden === "1",
       excludeVr: q.vr === "1",
       deck: q.deck === "verified" || q.deck === "playable" ? (q.deck as DeckFilter) : undefined,
+      taste: q.taste === "1",
     }),
-    [q.tags, q.mode, q.col, q.hidden, q.vr, q.deck],
+    [q.tags, q.mode, q.col, q.hidden, q.vr, q.deck, q.taste],
   );
   const [seed, setSeed] = useState("");
-  const [style, setStyleState] = useState<SpinStyle>(() => (localStorage.getItem(STYLE_KEY) === "slots" ? "slots" : "strip"));
-  const setStyle = (v: SpinStyle) => {
+  const [style, setStyleState] = useState<Mode>(() => MODES.find((m) => m.id === localStorage.getItem(STYLE_KEY))?.id ?? "strip");
+  const setStyle = (v: Mode) => {
     localStorage.setItem(STYLE_KEY, v);
     setStyleState(v);
   };
@@ -73,6 +85,7 @@ export function SpinPage() {
   const [tagSearch, setTagSearch] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<SpinResult | null>(null);
+  const [bracket, setBracket] = useState<Bracket | null>(null);
   const [detail, setDetail] = useState<GameDetail | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,8 +122,20 @@ export function SpinPage() {
     setNotice(null);
     setDetail(null);
     unlockAudio();
+    const body = { ...filters, taste: filters.taste && !tasteLocked, ...(phrase.trim() ? { seed: phrase } : {}) };
+    if (style === "bracket") {
+      try {
+        setBracket(await sendJson<Bracket>("POST", "/api/bracket", body));
+        setResult(null);
+        setPhase("bracket");
+      } catch (e) {
+        setError((e as Error).message);
+        setPhase("idle");
+      }
+      return;
+    }
     try {
-      const r = await sendJson<SpinResult>("POST", "/api/spin", { ...filters, style, ...(phrase.trim() ? { seed: phrase } : {}) });
+      const r = await sendJson<SpinResult>("POST", "/api/spin", { ...body, style });
       getJson<GameDetail>(`/api/games/${r.game.appid}`).then(setDetail, () => {});
       setResult(r);
       if (reducedMotion()) {
@@ -120,6 +145,26 @@ export function SpinPage() {
     } catch (e) {
       setError((e as Error).message);
       setPhase("idle");
+    }
+  };
+
+  const crown = async (appid: number) => {
+    if (!bracket) return;
+    try {
+      const r = await sendJson<SpinResult>("POST", "/api/bracket/winner", {
+        ...filters,
+        taste: filters.taste && !tasteLocked,
+        ...(bracket.seed ? { seed: bracket.seed.phrase } : {}),
+        appid,
+        size: bracket.games.length,
+      });
+      getJson<GameDetail>(`/api/games/${r.game.appid}`).then(setDetail, () => {});
+      setResult({ ...r, bracketSize: bracket.games.length });
+      setBracket(null);
+      setPhase("revealed");
+      celebrate();
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
 
@@ -148,7 +193,8 @@ export function SpinPage() {
     }
   };
 
-  const busy = phase === "spinning";
+  const busy = phase === "spinning" || phase === "bracket";
+  const tasteLocked = !!pool?.taste && pool.taste.ranked < pool.taste.minimum;
   return (
     <div className="spin-page">
       <SetupNotices where="spin" />
@@ -194,6 +240,24 @@ export function SpinPage() {
             <option value="verified">Deck Verified only</option>
             <option value="playable">Deck Verified or Playable</option>
           </select>
+          <label
+            title={
+              tasteLocked
+                ? `Rank at least ${pool!.taste!.minimum} games in the tier list first (${pool!.taste!.ranked} so far)`
+                : "Favours games that share tags with the ones you rank high, and plays down ones like your F tier. It leans, it doesn't decide."
+            }
+          >
+            <input
+              type="checkbox"
+              checked={filters.taste && !tasteLocked}
+              onChange={(e) => {
+                localStorage.setItem(TASTE_KEY, e.target.checked ? "1" : "0");
+                setQ({ taste: e.target.checked ? "1" : "0" });
+              }}
+              disabled={busy || tasteLocked}
+            />{" "}
+            Lean on my tier list
+          </label>
         </div>
 
         <div className="tag-picker">
@@ -237,7 +301,7 @@ export function SpinPage() {
             disabled={busy}
           />
           <button className="spin" onClick={() => void doSpin()} disabled={busy || !pool?.count}>
-            {busy ? "Spinning…" : "Spin"}
+            {phase === "bracket" ? "Bracket on…" : busy ? "Spinning…" : style === "bracket" ? "Start a bracket" : "Spin"}
           </button>
           <span className="muted">
             {pool ? `${pool.count.toLocaleString()} ${pool.count === 1 ? "game" : "games"} in the pool` : "…"}
@@ -246,12 +310,11 @@ export function SpinPage() {
         </div>
         <div className="spin-prefs">
           <div className="segmented small" role="group" aria-label="Spin style">
-            <button className={style === "strip" ? "on" : ""} onClick={() => setStyle("strip")} disabled={busy}>
-              Reel
-            </button>
-            <button className={style === "slots" ? "on" : ""} onClick={() => setStyle("slots")} disabled={busy}>
-              Three-reel slot
-            </button>
+            {MODES.map((m) => (
+              <button key={m.id} className={style === m.id ? "on" : ""} onClick={() => setStyle(m.id)} disabled={busy}>
+                {m.label}
+              </button>
+            ))}
           </div>
           <label>
             <input type="checkbox" checked={sound} onChange={(e) => setSound(e.target.checked)} /> Sound
@@ -268,6 +331,16 @@ export function SpinPage() {
         <Reel reel={result.reel} pickIndex={result.pickIndex} onDone={() => setPhase("revealed")} />
       )}
       {result && phase === "spinning" && result.slots && <Slots result={result} onDone={() => setPhase("revealed")} />}
+      {bracket && phase === "bracket" && (
+        <BracketView
+          bracket={bracket}
+          onWinner={(appid) => void crown(appid)}
+          onCancel={() => {
+            setBracket(null);
+            setPhase("idle");
+          }}
+        />
+      )}
       {result && phase === "revealed" && <Reveal result={result} detail={detail} onChoose={choose} />}
 
       <p className="muted spin-footer">
@@ -439,6 +512,129 @@ function Slots({ result, onDone }: { result: SpinResult; onDone: () => void }) {
   );
 }
 
+const ROUND_NAMES: Record<number, string> = { 2: "Final", 4: "Semifinals", 8: "Quarterfinals", 16: "Round of 16" };
+
+/**
+ * Plays a bracket: two games at a time, "which would you rather play tonight?", until one
+ * is left. Choices are a list of winners in match order, so Back just drops the last one.
+ */
+function BracketView({ bracket, onWinner, onCancel }: { bracket: Bracket; onWinner: (appid: number) => void; onCancel: () => void }) {
+  const [winners, setWinners] = useState<number[]>([]);
+  const box = useRef<HTMLElement>(null);
+  const byId = useMemo(() => new Map(bracket.games.map((g) => [g.appid, g])), [bracket]);
+
+  // Replay the winners to find the rounds so far and the match being played.
+  const rounds: number[][] = [bracket.games.map((g) => g.appid)];
+  let next: number[] = [];
+  for (const w of winners) {
+    next.push(w);
+    if (next.length === rounds[rounds.length - 1].length / 2) {
+      rounds.push(next);
+      next = [];
+    }
+  }
+  const current = rounds[rounds.length - 1];
+  const done = current.length === 1;
+  const a = done ? null : byId.get(current[next.length * 2])!;
+  const b = done ? null : byId.get(current[next.length * 2 + 1])!;
+  const decided = new Set(winners);
+
+  const pick = (appid: number) => {
+    tick(1.4);
+    setWinners((w) => [...w, appid]);
+  };
+  useEffect(() => {
+    if (done) onWinner(current[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done]);
+  useEffect(() => {
+    box.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  }, []);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!a || !b || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      if (e.key === "ArrowLeft" || e.key === "1") pick(a.appid);
+      else if (e.key === "ArrowRight" || e.key === "2") pick(b.appid);
+      else if (e.key === "Backspace") setWinners((w) => w.slice(0, -1));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  const card = (g: BracketGame, side: string) => {
+    const src = imageUrl(g.appid, "capsule", g.img.capsule);
+    return (
+      <button className="duel-card" onClick={() => pick(g.appid)} aria-label={`${g.name} (${side})`}>
+        {src ? <img src={src} alt="" /> : <div className="placeholder">{g.name}</div>}
+        <strong>{g.name}</strong>
+        <span className="muted small">
+          {[g.year, ...g.tags.slice(0, 3)].filter(Boolean).join(" · ")}
+          {g.deckCompat ? ` · ${DECK_LABELS[g.deckCompat] ?? ""}` : ""}
+        </span>
+      </button>
+    );
+  };
+  const size = current.length;
+  return (
+    <section className="bracket card" ref={box}>
+      <header className="bracket-head">
+        <div>
+          <h2>{done ? "Winner" : ROUND_NAMES[size] ?? `Round of ${size}`}</h2>
+          {!done && (
+            <span className="muted small">
+              Match {next.length + 1} of {size / 2} · which would you rather play tonight? (← or →)
+            </span>
+          )}
+        </div>
+        <div className="bracket-actions">
+          <button className="secondary" onClick={() => setWinners((w) => w.slice(0, -1))} disabled={!winners.length || done}>
+            Back
+          </button>
+          <button className="secondary" onClick={onCancel}>
+            Stop
+          </button>
+        </div>
+      </header>
+      {a && b && (
+        <div className="duel">
+          {card(a, "left")}
+          <span className="duel-vs">vs</span>
+          {card(b, "right")}
+        </div>
+      )}
+      <div className="bracket-road" aria-label="Bracket so far">
+        {rounds.map((r, i) => (
+          <div key={i} className="road-round">
+            {r.map((id) => {
+              const g = byId.get(id)!;
+              const src = imageUrl(id, "capsule", g.img.capsule);
+              const out = i < rounds.length - 1 ? !rounds[i + 1].includes(id) : false;
+              const inPlay = i === rounds.length - 1 && a && b && (id === a.appid || id === b.appid);
+              return (
+                <span key={id} className={`road-game${out ? " out" : ""}${inPlay ? " live" : ""}${decided.has(id) && i === rounds.length - 1 ? " through" : ""}`} title={g.name}>
+                  {src ? <img src={src} alt="" /> : g.name.slice(0, 2)}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function TasteLine({ taste }: { taste: NonNullable<SpinResult["taste"]> }) {
+  const list = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const odds = taste.boost >= 1 ? `${taste.boost.toFixed(1)}× an average game's chance` : `${taste.boost.toFixed(1)}× an average game's chance, and it won anyway`;
+  return (
+    <>
+      Leaning on your tier list: {odds}.
+      {taste.liked.length > 0 && ` You rank ${list(taste.liked)} games high.`}
+      {taste.boost < 1 && taste.disliked.length > 0 && ` ${list(taste.disliked)} usually land low for you.`}{" "}
+    </>
+  );
+}
+
 function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: GameDetail | null; onChoose: (o: Outcome) => void }) {
   const g = result.game;
   const [heroBroken, setHeroBroken] = useState(false);
@@ -486,6 +682,8 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
           </Link>
         </div>
         <p className="muted small">
+          {result.bracketSize && <>Won a {result.bracketSize}-game bracket. </>}
+          {result.taste && <TasteLine taste={result.taste} />}
           {result.slots && (
             <>
               {result.slots.genre.label} ({result.slots.genre.count.toLocaleString()} in the pool) → {result.slots.era.label} (
@@ -499,7 +697,7 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
             </>
           ) : (
             <>
-              Picked from {result.poolSize.toLocaleString()} {result.poolSize === 1 ? "game" : "games"}.
+              {result.bracketSize ? "Drawn" : "Picked"} from {result.poolSize.toLocaleString()} {result.poolSize === 1 ? "game" : "games"}.
             </>
           )}
         </p>

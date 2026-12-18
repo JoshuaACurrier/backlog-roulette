@@ -130,6 +130,8 @@ export interface PoolInfo {
   count: number;
   tags: { id: number; name: string; count: number }[];
   skippedExclusions: string[];
+  /** Ranked games, and how many a taste-weighted spin needs. */
+  taste?: { ranked: number; minimum: number };
 }
 
 export interface SpinGame {
@@ -146,6 +148,9 @@ export interface SpinResult {
   poolSize: number;
   seed?: { phrase: string; digest: string; roll: number };
   slots?: { genre: SlotReel; era: SlotReel };
+  taste?: { boost: number; liked: string[]; disliked: string[] };
+  /** Set in the browser when the pick won a bracket. */
+  bracketSize?: number;
 }
 
 export interface SlotReel {
@@ -155,6 +160,18 @@ export interface SlotReel {
 }
 
 export type SpinStyle = "strip" | "slots";
+
+export interface BracketGame extends SpinGame {
+  tags: string[];
+  year: number | null;
+  deckCompat: number | null;
+}
+
+export interface Bracket {
+  games: BracketGame[];
+  poolSize: number;
+  seed?: { phrase: string; digest: string };
+}
 
 export type DeckFilter = "verified" | "playable";
 
@@ -170,6 +187,8 @@ export interface SpinFilters {
   excludeVr?: boolean;
   deck?: DeckFilter;
   seed?: string;
+  taste?: boolean;
+  bracket?: number;
 }
 
 export interface HistoryEntry {

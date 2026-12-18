@@ -58,6 +58,18 @@ The pick is always the first draw (random or seeded), so the style changes what'
 - **Reel:** 36 cards from the pool with the pick fifth from the end.
 - **Three-reel slot:** the genre reel lands on the pick's genre, the era reel on its release decade, and the game reel shows games sharing both (or failing that the genre, or any). A genre is the game's most-voted tag from a list of specific Steam genres (Metroidvania, Roguelike, Point & Click…); if it has none, a broad one (Action, Strategy…); else "Other". Decades come from `original_release_date`, or `steam_release_date` when Steam sends 0 for the original.
 
+## Taste
+
+`server/src/taste.ts`. Tier scores: S 3, A 2, B 0.5, C −0.5, F −2, Never again −3. A tag's affinity is the sum, over ranked games carrying it among their top 10 tags, of (tier score − the average tier score), divided by (games carrying it + 3), so a tag on one S game proves little. A backlog game's score is the sum of its top 10 tags' affinities. Scores are standardized across the pool and a game's weight is e^(0.7·z), kept between 0.2 and 5 and then scaled to average 1. The weighted pick uses one uniform integer draw over the weights × 1000, so seeds still work (a seeded taste spin differs from a seeded plain one). It needs 10 ranked games. Brackets use the same weights, drawing without replacement.
+
+## Bracket night
+
+`POST /api/bracket` draws 16 distinct games (or the largest power of two the pool allows, at least 2) from the spin filters; nothing is recorded. The browser plays the rounds. `POST /api/bracket/winner` records the winner as a pick, with `bracket: <size>` in its filters, after checking the game is still in the pool for those filters.
+
+## Quick rank
+
+`web/src/quickRank.ts`. The ranked list is S to F, each in its own order, Never again left out. A new game is placed by binary search: each answer halves the range, so n ranked games take at most ⌈log₂(n + 1)⌉ questions. If the spot is inside a tier, that's its tier; if it sits between two tiers (or past either end), the last question offers the tiers from the one above to the one below. The game goes before the next ranked game when that one shares the tier, else at the tier's end. Never again stays a deliberate button.
+
 ## Daily snapshot
 
 Steam reports only lifetime totals, so history has to be recorded as it happens (`server/src/stats.ts`):

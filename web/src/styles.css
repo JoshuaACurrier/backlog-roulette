@@ -725,6 +725,119 @@ button.chip:disabled {
   }
 }
 
+/* --- Bracket night --- */
+.bracket {
+  display: grid;
+  gap: 18px;
+}
+.bracket-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bracket-head h2 {
+  margin: 0 0 4px;
+}
+.bracket-actions {
+  display: flex;
+  gap: 8px;
+}
+.duel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.duel-vs {
+  font-weight: 800;
+  font-size: 1.2rem;
+  color: var(--muted);
+}
+.duel-card {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease-out,
+    transform 0.15s ease-out;
+}
+.duel-card:hover,
+.duel-card:focus-visible {
+  border-color: var(--accent);
+  transform: translateY(-2px);
+  outline: none;
+}
+.duel-card img,
+.duel-card .placeholder {
+  width: 100%;
+  max-width: 200px;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.duel-card .placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.bracket-road {
+  display: grid;
+  gap: 6px;
+}
+.road-round {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.road-game {
+  width: 26px;
+  height: 39px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--panel-2);
+  font-size: 0.6rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.road-game img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.road-game.out {
+  opacity: 0.25;
+  filter: grayscale(1);
+}
+.road-game.live {
+  outline: 2px solid var(--accent);
+}
+.road-game.through {
+  outline: 2px solid #68d391;
+}
+@media (max-width: 560px) {
+  .duel {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .duel-vs {
+    display: none;
+  }
+}
+
 .confetti {
   position: fixed;
   inset: 0;
@@ -1584,4 +1697,46 @@ button.play {
 }
 .history-head h2 {
   margin: 0;
+}
+
+/* --- Quick rank (this or that) --- */
+.quick-rank-open {
+  margin-left: auto;
+}
+.modal .duel {
+  max-width: 640px;
+  margin: 0 auto;
+}
+.quick-q {
+  margin: 6px 0 14px;
+  text-align: center;
+}
+.quick-tiers {
+  justify-content: center;
+}
+.quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 18px;
+}
+.quick-log {
+  margin: 14px 0 0;
+  text-align: center;
+}
+.quick-done {
+  text-align: center;
+  font-size: 1.1rem;
+}
+.tier-chip {
+  display: inline-block;
+  min-width: 1.4em;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-weight: 700;
+  text-align: center;
+}
+.picker-compare {
+  margin: 14px 0 0;
 }

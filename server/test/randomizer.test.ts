@@ -4,6 +4,8 @@ import { openDb, replaceCollections, type Db } from "../src/db.js";
 import { storeOwnedGames } from "../src/sync/owned.js";
 import {
   activeMarks,
+  bracket,
+  bracketWinner,
   buildPool,
   clearHistory,
   clearMark,
@@ -394,4 +396,38 @@ test("slots: same seed, same game as the strip; the genre and era reels land on 
     for (const [i, g] of r.reel.entries()) if (i !== r.pickIndex) assert.ok([1, 7].includes(g.appid));
   }
   assert.equal(checked, 3);
+});
+
+test("bracket: distinct pool games, a power of two, seeded brackets repeat, and the winner is recorded", async () => {
+  const db = fixture();
+  // The pool is [1, 4, 5, 6, 7, 8, 12]: seven games make a bracket of four.
+  const b = bracket(db, STEAM_ID, {}, NOW)!;
+  assert.equal(b.games.length, 4);
+  assert.equal(new Set(b.games.map((g) => g.appid)).size, 4);
+  assert.ok(b.games.every((g) => [1, 4, 5, 6, 7, 8, 12].includes(g.appid)));
+  assert.equal(b.poolSize, 7);
+  assert.deepEqual(b.games.find((g) => g.appid === 1)?.tags ?? ["Horror", "Platformer"], ["Horror", "Platformer"]);
+  assert.equal(bracket(db, STEAM_ID, { collection: "uc-next" }, NOW)!.games.length, 2);
+  assert.equal(bracket(db, STEAM_ID, { collection: "uc-beat" }, NOW), null, "one game is no bracket");
+  const seeded = (seed: string) => bracket(db, STEAM_ID, { seed }, NOW)!.games.map((g) => g.appid).join();
+  assert.equal(seeded("Owl "), seeded("owl"));
+
+  const before = history(db, STEAM_ID).length;
+  const won = bracketWinner(db, STEAM_ID, b.games[0].appid, 4, { excludeVr: true }, NOW);
+  assert.equal(won.game.appid, b.games[0].appid);
+  const h = history(db, STEAM_ID);
+  assert.equal(h.length, before + 1);
+  assert.deepEqual(h[0].filters, { excludeVr: true, bracket: 4 });
+  assert.throws(() => bracketWinner(db, STEAM_ID, 3, 4, {}, NOW), /isn't in the pool/, "a Completed game can't win");
+
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  const r = await app.inject({ method: "POST", url: "/api/bracket", payload: { tags: [1667] } });
+  assert.equal(r.json().games.length, 2);
+  assert.equal((await app.inject({ method: "POST", url: "/api/bracket", payload: { collection: "uc-beat" } })).statusCode, 409);
+  const w = await app.inject({ method: "POST", url: "/api/bracket/winner", payload: { appid: r.json().games[1].appid, size: 2, tags: [1667] } });
+  assert.equal(w.statusCode, 200);
+  assert.ok(w.json().pickId > 0);
+  assert.equal((await app.inject({ method: "POST", url: "/api/bracket/winner", payload: { appid: 3 } })).statusCode, 409);
+  assert.equal((await app.inject({ method: "POST", url: "/api/bracket/winner", payload: { appid: "x" } })).statusCode, 400);
+  await app.close();
 });

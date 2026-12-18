@@ -15,6 +15,7 @@ import {
 } from "../api";
 import { Link, useLocation } from "../router";
 import { loadLibrary } from "./Library";
+import { answer, placeBefore, probe, questionsLeft, startSearch, tierChoices, undo, type Search } from "../quickRank";
 
 /**
  * The tier list. Each tier row shows the top of the tier, as many games as fit on one
@@ -63,6 +64,8 @@ export function TiersPage() {
   const [trayLimit, setTrayLimit] = useState(TRAY_PAGE);
   const [picker, setPicker] = useState<number | null>(null);
   const [openTier, setOpenTier] = useState<Tier | null>(null);
+  /** Games queued for this-or-that ranking, or null when it isn't open. */
+  const [quick, setQuick] = useState<number[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadTiers = () =>
@@ -154,6 +157,12 @@ export function TiersPage() {
     />
   );
   const pickerTier = picker !== null ? (placed.get(picker)?.tier ?? null) : null;
+  // Played games not ranked yet, most recently played first (the focused game leads).
+  const quickQueue = lib.games
+    .filter((g) => isPlayable(g) && !placed.has(g.appid) && g.playtime > 0)
+    .sort((a, b) => (b.lastPlayed ?? 0) - (a.lastPlayed ?? 0) || b.playtime - a.playtime)
+    .map((g) => g.appid);
+  if (focusId && !placed.has(focusId) && games.has(focusId)) quickQueue.splice(0, quickQueue.length, focusId, ...quickQueue.filter((id) => id !== focusId));
   const pickerOrder = pickerTier ? byTier.get(pickerTier)!.map((g) => g.appid) : [];
 
   return (
@@ -164,6 +173,14 @@ export function TiersPage() {
           <span className="muted small">
             {ranked.toLocaleString()} ranked · drag a game into a tier where you want it, or click it to choose
           </span>
+          <button
+            className="secondary quick-rank-open"
+            onClick={() => setQuick(quickQueue)}
+            disabled={!quickQueue.length}
+            title="Answer which of two games is better until each unranked game finds its spot. Recently played games first."
+          >
+            Quick rank{quickQueue.length ? ` (${quickQueue.length.toLocaleString()})` : ""}
+          </button>
         </div>
         {error && <p className="bad">{error}</p>}
         <div className="tier-rows">
@@ -237,7 +254,17 @@ export function TiersPage() {
           onMove={(where) =>
             pickerTier && move(picker, pickerTier, where === "top" ? (pickerOrder.find((id) => id !== picker) ?? null) : null)
           }
+          onCompare={() => setQuick([picker])}
           onClose={() => setPicker(null)}
+        />
+      )}
+      {quick && (
+        <QuickRank
+          queue={quick}
+          games={games}
+          placed={placed}
+          onPlace={(appid, tier, before) => move(appid, tier, before)}
+          onClose={() => setQuick(null)}
         />
       )}
     </div>
@@ -511,6 +538,7 @@ function PickerModal({
   canMoveDown,
   onPick,
   onMove,
+  onCompare,
   onClose,
 }: {
   game: LibraryGame;
@@ -519,6 +547,7 @@ function PickerModal({
   canMoveDown: boolean;
   onPick: (t: Tier | null) => void;
   onMove: (where: "top" | "end") => void;
+  onCompare: () => void;
   onClose: () => void;
 }) {
   const header = imageUrl(game.appid, "header", game.img.header);
@@ -553,10 +582,191 @@ function PickerModal({
           </button>
         </div>
       )}
+      <p className="picker-compare">
+        <button className="link" onClick={onCompare}>
+          {current ? "Re-rank" : "Rank"} it by comparing with games you've ranked
+        </button>
+      </p>
     </Modal>
   );
 }
 
+// --- This or that ---
+
+/** Tiers this-or-that can place into: Never again stays a deliberate choice. */
+const QUICK_TIERS = TIERS.filter((t) => t.id !== "never").map((t) => t.id);
+
+/**
+ * This-or-that ranking: for each queued game, "which is better?" against games already
+ * ranked, halving the range each time, then the tier when the spot sits between tiers.
+ */
+function QuickRank({
+  queue,
+  games,
+  placed,
+  onPlace,
+  onClose,
+}: {
+  queue: number[];
+  games: Map<number, LibraryGame>;
+  placed: Map<number, TierEntry>;
+  onPlace: (appid: number, tier: Tier, before: number | null) => void;
+  onClose: () => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [done, setDone] = useState<{ name: string; tier: Tier }[]>([]);
+  const appid = queue[index] as number | undefined;
+  const game = appid !== undefined ? games.get(appid) : undefined;
+  const placeAndNext = (tier: Tier | null, before: number | null = null) => {
+    if (game && tier) {
+      onPlace(game.appid, tier, before);
+      setDone((d) => [{ name: game.name, tier }, ...d]);
+    }
+    setIndex((i) => i + 1);
+  };
+  return (
+    <Modal title="Quick rank" onClose={onClose} wide>
+      {!game ? (
+        <p className="quick-done">{done.length ? `Done: ${done.length.toLocaleString()} ranked.` : "Nothing left to rank."}</p>
+      ) : (
+        // Keyed by game, so each one starts its own search from the list as it stands now.
+        <QuickRankGame key={game.appid} game={game} games={games} placed={placed} index={index} total={queue.length} onDone={placeAndNext} />
+      )}
+      {done.length > 0 && (
+        <p className="muted small quick-log">
+          {done
+            .slice(0, 3)
+            .map((d) => `${d.name} → ${TIER_BY_ID.get(d.tier)!.label}`)
+            .join(" · ")}
+        </p>
+      )}
+    </Modal>
+  );
+}
+
+function QuickRankGame({
+  game,
+  games,
+  placed,
+  index,
+  total,
+  onDone,
+}: {
+  game: LibraryGame;
+  games: Map<number, LibraryGame>;
+  placed: Map<number, TierEntry>;
+  index: number;
+  total: number;
+  /** A tier and spot, or null to skip. */
+  onDone: (tier: Tier | null, before?: number | null) => void;
+}) {
+  // The ranked list when this game came up: best first, without the game itself.
+  const [ranked] = useState(() => {
+    const ids = QUICK_TIERS.flatMap((t) =>
+      [...placed.values()]
+        .filter((e) => e.tier === t && e.appid !== game.appid && games.has(e.appid))
+        .sort(byPosition)
+        .map((e) => e.appid),
+    );
+    return { ids, tiers: ids.map((id) => placed.get(id)!.tier as string) };
+  });
+  const [search, setSearch] = useState<Search>(() => startSearch(ranked.ids.length));
+  const finished = useRef(false);
+
+  const mid = probe(search);
+  const versus = mid !== null ? games.get(ranked.ids[mid]) : undefined;
+  const choices = mid === null ? (tierChoices(ranked.tiers, search.lo, QUICK_TIERS) as Tier[]) : [];
+  const finish = (tier: Tier | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(tier, tier ? placeBefore(ranked.ids, ranked.tiers, search.lo, tier) : null);
+  };
+  // One possible tier: no need to ask.
+  useEffect(() => {
+    if (mid === null && choices.length === 1) finish(choices[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mid]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (mid === null) return;
+      if (e.key === "ArrowLeft") setSearch((s) => answer(s, true));
+      else if (e.key === "ArrowRight") setSearch((s) => answer(s, false));
+      else if (e.key === "Backspace") setSearch((s) => undo(s));
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  const side = (g: LibraryGame, onPick: () => void, badge?: Tier) => {
+    const src = imageUrl(g.appid, "capsule", g.img.capsule);
+    const b = badge ? TIER_BY_ID.get(badge) : null;
+    return (
+      <button className="duel-card" onClick={onPick}>
+        {src ? <img src={src} alt="" /> : <div className="placeholder">{g.name}</div>}
+        <strong>{g.name}</strong>
+        <span className="muted small">
+          {formatPlaytime(g.playtime)}
+          {b && (
+            <>
+              {" · "}
+              <span className="tier-chip" style={{ background: b.color, color: b.ink }}>
+                {b.label}
+              </span>
+            </>
+          )}
+        </span>
+      </button>
+    );
+  };
+
+  const left = questionsLeft(search);
+  return (
+    <>
+      <p className="muted small">
+        Game {index + 1} of {total.toLocaleString()}
+        {mid !== null && ` · ${left} more ${left === 1 ? "question" : "questions"} at most`}
+      </p>
+      {mid !== null && versus ? (
+        <>
+          <h4 className="quick-q">Which is better? (← or →)</h4>
+          <div className="duel">
+            {side(game, () => setSearch((s) => answer(s, true)))}
+            <span className="duel-vs">vs</span>
+            {side(versus, () => setSearch((s) => answer(s, false)), placed.get(versus.appid)?.tier)}
+          </div>
+        </>
+      ) : choices.length > 1 ? (
+        <>
+          <h4 className="quick-q">
+            {ranked.ids.length ? "It lands between tiers. " : ""}Where does <em>{game.name}</em> go?
+          </h4>
+          <div className="tier-buttons quick-tiers">
+            {choices.map((t) => {
+              const d = TIER_BY_ID.get(t)!;
+              return (
+                <button key={t} style={{ background: d.color, color: d.ink }} onClick={() => finish(t)}>
+                  {d.label}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+      <div className="quick-actions">
+        <button className="secondary" onClick={() => setSearch((s) => undo(s))} disabled={!search.steps.length}>
+          Back
+        </button>
+        <button className="secondary" onClick={() => finish(null)}>
+          Skip this game
+        </button>
+        <button className="secondary danger" onClick={() => finish("never")}>
+          Never again
+        </button>
+      </div>
+    </>
+  );
+}
 function FullTier({
   tier,
   games,
