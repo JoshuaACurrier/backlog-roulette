@@ -1,0 +1,114 @@
+/** Types and fetchers for the server's API. */
+
+export interface Health {
+  ok: boolean;
+  version: string;
+  steamConfigured: boolean;
+  importEnabled: boolean;
+  authMode: string;
+}
+
+export interface CollectionSummary {
+  id: string;
+  name: string;
+  kind: string;
+  count: number | null;
+  note?: string;
+  importedAt: number;
+}
+
+export interface JobState {
+  name: string;
+  lastStartedAt: number | null;
+  lastOkAt: number | null;
+  lastError: string | null;
+  failingSince: number | null;
+}
+
+export interface SyncStatus {
+  running: boolean;
+  currentJob: string | null;
+  jobs: JobState[];
+  library: {
+    owned: number;
+    storeItems: { done: number; total: number };
+    storeDetails: { done: number; total: number };
+    tags: number;
+  };
+  images: { images: number; bytes: number; maxBytes: number };
+}
+
+export interface LibraryGame {
+  appid: number;
+  name: string;
+  type: string | null;
+  playtime: number;
+  lastPlayed: number | null;
+  release: number | null;
+  tags: number[];
+  img: { capsule: string | null; header: string | null };
+}
+
+export interface LibraryCollection {
+  id: string;
+  name: string;
+  kind: string;
+  members: number[] | null;
+}
+
+export interface Library {
+  games: LibraryGame[];
+  collections: LibraryCollection[];
+  tags: Record<string, string>;
+}
+
+export interface GameDetail {
+  appid: number;
+  name: string;
+  type: string | null;
+  owned: boolean;
+  playtime: number;
+  lastPlayed: number | null;
+  release: string | null;
+  developers: string[];
+  publishers: string[];
+  shortDescription: string | null;
+  about: string | null;
+  genres: string[];
+  tags: { id: number; name: string }[];
+  collections: { id: string; name: string }[];
+  screenshots: { index: number; full: string }[];
+  metacritic: number | null;
+  website: string | null;
+  img: { capsule: string | null; header: string | null; hero: string | null };
+  storeLoaded: boolean;
+}
+
+export async function getJson<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `${url}: HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+/** Image URL for the cache; the version lets the browser keep it for good. */
+export function imageUrl(appid: number, kind: "capsule" | "header" | "hero", version: string | null): string | null {
+  return version ? `/api/img/${appid}/${kind}?v=${version}` : null;
+}
+
+/** Types that count as something to play (delisted apps have none and count too). */
+export const PLAYABLE = new Set(["game", "mod"]);
+export const isPlayable = (g: { type: string | null }) => g.type === null || PLAYABLE.has(g.type);
+
+export function formatPlaytime(minutes: number): string {
+  if (minutes === 0) return "never played";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = minutes / 60;
+  return `${hours < 10 ? hours.toFixed(1) : Math.round(hours).toLocaleString()} h`;
+}
+
+export function formatDate(seconds: number | null): string {
+  return seconds ? new Date(seconds * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "—";
+}

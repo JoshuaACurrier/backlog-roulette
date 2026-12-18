@@ -3,9 +3,10 @@ import type { Db } from "../db.js";
 import { backupDatabase } from "../backup.js";
 import type { Notify } from "../notify.js";
 import { syncOwnedGames } from "./owned.js";
-import { crawlAppDetails, crawlStoreItems, refreshTagNames, type CrawlOptions } from "./store.js";
+import { crawlAppDetails, crawlStoreItems, refreshTagNames, sleep, type CrawlOptions } from "./store.js";
+import { prefillCapsules, type ImageCache } from "../images.js";
 
-export type JobName = "owned" | "tags" | "store-items" | "store-details" | "backup";
+export type JobName = "owned" | "tags" | "store-items" | "images" | "store-details" | "backup";
 
 export interface JobState {
   name: string;
@@ -43,6 +44,9 @@ export function jobStates(db: Db): JobState[] {
  * (shutdown) are passed through and not recorded as failures.
  */
 export class JobRunner {
+  /** The job running now, if any. */
+  current: JobName | null = null;
+
   constructor(
     private readonly db: Db,
     private readonly notify: Notify,
@@ -58,6 +62,7 @@ export class JobRunner {
     this.db
       .prepare("INSERT INTO jobs (name, last_started_at) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET last_started_at = excluded.last_started_at")
       .run(name, now());
+    this.current = name;
     try {
       const result = await fn();
       const prev = this.db.prepare("SELECT failing_since FROM jobs WHERE name = ?").get(name) as { failing_since: number | null };
@@ -77,6 +82,8 @@ export class JobRunner {
       this.log("warn", `${name} failed: ${message}`);
       if (!prev.failing_since) await this.notify(`Backlog Roulette: ${name} failed: ${message}`);
       return undefined;
+    } finally {
+      this.current = null;
     }
   }
 }
@@ -106,10 +113,15 @@ export class Scheduler {
     private readonly config: Config,
     private readonly jobs: JobRunner,
     private readonly crawl: Omit<CrawlOptions, "signal"> = {},
+    private readonly images?: ImageCache,
   ) {}
 
   get running(): boolean {
     return this.current !== null;
+  }
+
+  get currentJob(): string | null {
+    return this.jobs.current;
   }
 
   /** Startup run (sync if stale, resume crawls), then nightly at SYNC_HOUR. */
@@ -159,6 +171,10 @@ export class Scheduler {
     }
     await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
     await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);
+    if (this.images && this.config.imagePrefill && steamId) {
+      const images = this.images;
+      await this.jobs.run("images", () => prefillCapsules(images, this.db, steamId, { signal, delayMs: 100, sleep }), signal);
+    }
     if (what.backup) {
       await this.jobs.run(
         "backup",

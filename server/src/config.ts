@@ -26,6 +26,11 @@ export interface Config {
   backupKeep: number;
   /** Optional URL that failure alerts are POSTed to as plain text. */
   notifyUrl: string;
+  /** On-disk artwork cache. */
+  imageCacheDir: string;
+  imageCacheMaxBytes: number;
+  /** Fetch every game's grid artwork in the background after a sync. */
+  imagePrefill: boolean;
 }
 
 function intSetting(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number): number {
@@ -62,5 +67,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     backupDir: path.resolve(env.BACKUP_DIR?.trim() || path.join(dataDir, "backups")),
     backupKeep: intSetting(env, "BACKUP_KEEP", 7, 1, 365),
     notifyUrl: (env.NOTIFY_URL ?? "").trim(),
+    imageCacheDir: path.resolve(env.IMAGE_CACHE_DIR?.trim() || path.join(dataDir, "cache", "images")),
+    imageCacheMaxBytes: intSetting(env, "IMAGE_CACHE_MAX_MB", 2048, 50, 1_000_000) * 1024 * 1024,
+    imagePrefill: !["0", "false", "no", "off"].includes((env.IMAGE_PREFILL ?? "").trim().toLowerCase()),
   };
 }

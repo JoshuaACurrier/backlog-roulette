@@ -2,7 +2,7 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: early (v0.2).** The server syncs your library, store data and collections, including dynamic ones. The library view and the randomizer are being built; see [the roadmap](#roadmap).
+> **Status: early (v0.3).** Browse your whole library as a grid or table, with game pages, cached artwork, and your Steam collections including dynamic ones. The randomizer is next; see [the roadmap](#roadmap).
 
 ## Features
 
@@ -22,7 +22,8 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 | What | Where from |
 |---|---|
 | Owned games, playtime | Steam Web API `IPlayerService/GetOwnedGames` (your API key) |
-| Store info, tags, artwork | Steam store APIs and CDN (cached in SQLite) |
+| Store info, tags | Steam store APIs (cached in SQLite, refreshed monthly) |
+| Artwork | Steam CDN, cached on disk by the server (size-capped) |
 | Achievements | Steam Web API `ISteamUserStats` |
 | Collections | Steam stores these **only on your PC**, so `scripts/sync-collections.ps1` uploads them |
 
@@ -72,6 +73,9 @@ All settings are environment variables; see [.env.example](.env.example).
 | `TZ` | Container time zone for the nightly sync, e.g. `America/New_York` (default UTC) |
 | `SYNC_HOUR` | Local hour of the nightly sync and backup (default 4) |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Nightly database snapshots: folder (`<DATA_DIR>/backups`) and how many to keep (7) |
+| `IMAGE_CACHE_MAX_MB` | Size cap of the artwork cache (default 2048). Least recently viewed images go first |
+| `IMAGE_CACHE_DIR` | Artwork cache folder (`<DATA_DIR>/cache/images`). Not backed up: it can always be fetched again |
+| `IMAGE_PREFILL` | `0` turns off fetching every game's grid art in the background after a sync (default on) |
 | `NOTIFY_URL` | Optional: failure alerts are POSTed here as plain text (e.g. an ntfy topic URL). Treated as a secret, so it may carry a token such as ntfy `?auth=`; it is never logged |
 
 **Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
@@ -91,7 +95,7 @@ npm run spike      # data check: run on the Steam PC, prints your collections an
 
 - [x] **M0** Data check: collections parser, owned-games client, store tag lookup
 - [x] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation, nightly backups, alerts. *Checking dynamic counts against the Steam client is still open.*
-- [ ] **M2** Library UI: grid and table, sort, filter, search, game page
+- [x] **M2** Library UI: grid and table, sort, filter, search, game page, on-disk artwork cache
 - [ ] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history
 - [ ] **M4** Achievements, How Long To Beat (optional), polish
 

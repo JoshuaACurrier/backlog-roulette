@@ -5,14 +5,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Config } from "./config.js";
 import { replaceCollections, type Db } from "./db.js";
-import { libraryProgress, listCollections } from "./library.js";
+import { gameDetail, libraryListing, libraryProgress, listCollections } from "./library.js";
+import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, type ImageKind } from "./images.js";
+import { getAppDetails } from "./steam/api.js";
+import { trimDetails } from "./sync/store.js";
 import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.2.0";
+const VERSION = "0.3.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -27,10 +30,14 @@ export interface AppOptions {
   accessKeys?: JWTVerifyGetKey;
   /** Background sync; without it, POST /api/sync answers 503. */
   sync?: SyncControl;
+  /** Artwork cache; defaults to one under config.imageCacheDir. */
+  images?: ImageCache;
 }
 
 export interface SyncControl {
   readonly running: boolean;
+  /** The background job running now, if any. */
+  readonly currentJob?: string | null;
   /** Starts a sync unless one is running; returns whether it started. */
   trigger(): boolean;
 }
@@ -56,7 +63,10 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     });
   }
 
-  app.get("/api/health", async () => ({
+  const images = opts.images ?? new ImageCache(db, config.imageCacheDir, config.imageCacheMaxBytes);
+
+  // Docker's healthcheck calls this every minute; log it only when something is wrong.
+  app.get("/api/health", { logLevel: "warn" }, async () => ({
     ok: true,
     version: VERSION,
     steamConfigured: Boolean(config.steamApiKey && config.steamId),
@@ -101,10 +111,75 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     if (!config.steamId) return reply.code(503).send({ error: "Set STEAM_ID on the server" });
     return {
       running: opts.sync?.running ?? false,
+      currentJob: opts.sync?.currentJob ?? null,
       jobs: jobStates(db),
       library: libraryProgress(db, config.steamId),
+      images: images.stats(),
     };
   });
+
+  /** The whole library: games, collection memberships, tag names. Sorted and filtered in the browser. */
+  app.get("/api/library", async (_req, reply) => {
+    if (!config.steamId) return reply.code(503).send({ error: "Set STEAM_ID on the server" });
+    return libraryListing(db, config.steamId, (appid, items) => {
+      const v = imageVersions(appid, items);
+      return { capsule: v.capsule, header: v.header };
+    });
+  });
+
+  /** One game's page. Fetches its store page now if the background crawl hasn't reached it. */
+  app.get<{ Params: { appid: string } }>("/api/games/:appid", async (req, reply) => {
+    if (!config.steamId) return reply.code(503).send({ error: "Set STEAM_ID on the server" });
+    const appid = Number(req.params.appid);
+    if (!Number.isInteger(appid) || appid <= 0) return reply.code(400).send({ error: "Bad app ID" });
+    const app = db.prepare("SELECT type, store_fetched_at FROM apps WHERE appid = ?").get(appid) as
+      | { type: string | null; store_fetched_at: number | null }
+      | undefined;
+    if (!app) return reply.code(404).send({ error: "Not in the library" });
+    if (app.store_fetched_at === null && (app.type === null || app.type === "game" || app.type === "mod")) {
+      try {
+        const details = await getAppDetails(appid, AbortSignal.timeout(10_000));
+        db.prepare("UPDATE apps SET store_json = COALESCE(?, store_json), store_fetched_at = ? WHERE appid = ?").run(
+          details ? JSON.stringify(trimDetails(details)) : null,
+          Math.floor(Date.now() / 1000),
+          appid,
+        );
+      } catch (err) {
+        req.log.warn(`store page for ${appid} not fetched: ${(err as Error).message}`);
+      }
+    }
+    return gameDetail(db, config.steamId, appid, imageVersions);
+  });
+
+  /**
+   * Artwork from the on-disk cache (fetched from Steam the first time). With ?v= matching
+   * the current version the browser may keep it forever; new artwork gets a new version.
+   */
+  app.get<{ Params: { appid: string; kind: string; index?: string }; Querystring: { v?: string } }>(
+    "/api/img/:appid/:kind/:index?",
+    async (req, reply) => {
+      const appid = Number(req.params.appid);
+      const kind = req.params.kind as ImageKind;
+      const index = req.params.index === undefined ? 0 : Number(req.params.index);
+      if (!Number.isInteger(appid) || appid <= 0 || !IMAGE_KINDS.includes(kind)) return reply.code(404).send();
+      if (!Number.isInteger(index) || index < 0 || index > 50 || (kind !== "shot" && req.params.index !== undefined)) {
+        return reply.code(404).send();
+      }
+      let img;
+      try {
+        img = await images.get(appid, kind, index);
+      } catch (err) {
+        if (err instanceof ImageFetchError) return reply.code(502).send({ error: err.message });
+        throw err;
+      }
+      if (!img) return reply.code(404).header("cache-control", "public, max-age=86400").send();
+      const immutable = req.query.v === img.version;
+      return reply
+        .header("cache-control", immutable ? "public, max-age=31536000, immutable" : "public, max-age=86400")
+        .type(img.contentType)
+        .send(fs.createReadStream(img.file));
+    },
+  );
 
   /** Starts a sync now (owned games, then the store crawl). */
   app.post("/api/sync", async (_req, reply) => {

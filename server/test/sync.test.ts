@@ -257,3 +257,18 @@ test("alerts: NOTIFY_URL (it may carry an access token) never reaches the log", 
     assert.ok(!line.includes("SECRET-NTFY-TOKEN") && !line.includes("ntfy.example"), line);
   }
 });
+
+test("the job runner reports the job running now, and clears it after success or failure", async () => {
+  const jobs = new JobRunner(openDb(":memory:"), async () => {});
+  let seen: string | null = null;
+  await jobs.run("images", () => {
+    seen = jobs.current;
+    return {};
+  });
+  assert.equal(seen, "images");
+  assert.equal(jobs.current, null);
+  await jobs.run("owned", () => {
+    throw new Error("boom");
+  });
+  assert.equal(jobs.current, null);
+});

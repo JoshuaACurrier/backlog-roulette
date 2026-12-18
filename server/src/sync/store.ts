@@ -146,7 +146,7 @@ export async function refreshTagNames(db: Db, lastRefreshed: number | null, opts
 }
 
 /** The parts of a store page the app shows; the rest (HTML blobs, prices, requirements) is dropped. */
-function trimDetails(d: AppDetails) {
+export function trimDetails(d: AppDetails) {
   return {
     type: d.type,
     short_description: d.short_description,

@@ -90,6 +90,21 @@ CREATE TABLE jobs (
   info_json       TEXT
 );
 `,
+  // 3: on-disk image cache index. status 404 rows remember images Steam doesn't have.
+  `
+CREATE TABLE image_cache (
+  key          TEXT PRIMARY KEY,
+  appid        INTEGER NOT NULL,
+  source       TEXT NOT NULL,
+  file         TEXT,
+  content_type TEXT,
+  bytes        INTEGER NOT NULL DEFAULT 0,
+  status       INTEGER NOT NULL,
+  fetched_at   INTEGER NOT NULL,
+  last_access  INTEGER NOT NULL
+);
+CREATE INDEX image_cache_lru ON image_cache (last_access);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

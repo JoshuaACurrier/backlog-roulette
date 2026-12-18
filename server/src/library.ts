@@ -1,5 +1,7 @@
 import type { Db } from "./db.js";
 import { evaluateDynamic, type AppFacts } from "./steam/dynamic.js";
+import type { StoreItem } from "./steam/api.js";
+import type { trimDetails } from "./sync/store.js";
 
 /** What the dynamic-collection filters need to know about each owned game. */
 export function loadAppFacts(db: Db, steamId: string): AppFacts[] {
@@ -128,5 +130,209 @@ export function libraryProgress(db: Db, steamId: string): LibraryProgress {
     storeItems: { done: itemsDone, total: owned },
     storeDetails: { done: detailsDone, total: detailsTotal },
     tags,
+  };
+}
+
+// --- Library listing and game pages (M2) ---
+
+export interface LibraryGame {
+  appid: number;
+  name: string;
+  /** game, mod, dlc, software, demo, playtest, music, type-<n>; null when delisted. */
+  type: string | null;
+  playtime: number;
+  lastPlayed: number | null;
+  /** Unix seconds. */
+  release: number | null;
+  tags: number[];
+  /** Image versions for cache-busting URLs; null when there is no artwork. */
+  img: { capsule: string | null; header: string | null };
+}
+
+export interface LibraryCollection {
+  id: string;
+  name: string;
+  kind: string;
+  /** Owned games in it; null when a dynamic collection can't be evaluated. */
+  members: number[] | null;
+}
+
+export interface LibraryListing {
+  games: LibraryGame[];
+  collections: LibraryCollection[];
+  /** Names of the tags that appear in the library. */
+  tags: Record<number, string>;
+}
+
+/** The whole library in one response; the browser sorts and filters it. */
+export function libraryListing(db: Db, steamId: string, versions: (appid: number, items: string | null) => LibraryGame["img"]): LibraryListing {
+  const rows = db
+    .prepare(
+      `SELECT o.appid, a.name, a.type, o.playtime_minutes, o.last_played, a.tag_ids_json, a.items_json
+       FROM owned_games o JOIN apps a ON a.appid = o.appid WHERE o.steamid = ? ORDER BY a.name COLLATE NOCASE`,
+    )
+    .all(steamId) as {
+    appid: number;
+    name: string;
+    type: string | null;
+    playtime_minutes: number;
+    last_played: number | null;
+    tag_ids_json: string | null;
+    items_json: string | null;
+  }[];
+
+  const seenTags = new Set<number>();
+  const games = rows.map((r): LibraryGame => {
+    const tags = r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [];
+    for (const t of tags) seenTags.add(t);
+    let release: number | null = null;
+    if (r.items_json) {
+      const rel = (JSON.parse(r.items_json) as { release?: { steam_release_date?: number; original_release_date?: number } }).release;
+      release = rel?.original_release_date ?? rel?.steam_release_date ?? null;
+    }
+    return {
+      appid: r.appid,
+      name: r.name,
+      type: r.type,
+      playtime: r.playtime_minutes,
+      lastPlayed: r.last_played,
+      release,
+      tags,
+      img: versions(r.appid, r.items_json),
+    };
+  });
+
+  const facts = loadAppFacts(db, steamId);
+  const owned = new Set(games.map((g) => g.appid));
+  const collections = collectionRows(db, steamId).map((r): LibraryCollection => {
+    if (r.kind !== "dynamic") {
+      return { id: r.id, name: r.name, kind: r.kind, members: [...manualMembers(r)].filter((id) => owned.has(id)) };
+    }
+    const result = evaluateDynamic(
+      r.filter_json ? JSON.parse(r.filter_json) : null,
+      JSON.parse(r.added_json) as number[],
+      JSON.parse(r.removed_json) as number[],
+      facts,
+    );
+    return { id: r.id, name: r.name, kind: r.kind, members: result.members ? [...result.members] : null };
+  });
+
+  const tags: Record<number, string> = {};
+  if (seenTags.size) {
+    for (const t of db.prepare("SELECT tagid, name FROM tags").all() as { tagid: number; name: string }[]) {
+      if (seenTags.has(t.tagid)) tags[t.tagid] = t.name;
+    }
+  }
+  return { games, collections, tags };
+}
+
+/** Store HTML to plain text: paragraphs kept, tags and entities removed. React escapes the rest. */
+export function htmlToText(html: string, max = 4000): string {
+  const text = html
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|h[1-6]|li|ul|ol|div)>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;|&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
+}
+
+export interface GameDetail {
+  appid: number;
+  name: string;
+  type: string | null;
+  owned: boolean;
+  playtime: number;
+  lastPlayed: number | null;
+  release: string | null;
+  developers: string[];
+  publishers: string[];
+  shortDescription: string | null;
+  about: string | null;
+  genres: string[];
+  tags: { id: number; name: string }[];
+  collections: { id: string; name: string }[];
+  screenshots: { index: number; full: string }[];
+  metacritic: number | null;
+  website: string | null;
+  img: LibraryGame["img"] & { hero: string | null };
+  /** False until the store page has been fetched. */
+  storeLoaded: boolean;
+}
+
+export function gameDetail(
+  db: Db,
+  steamId: string,
+  appid: number,
+  versions: (appid: number, items: string | null) => GameDetail["img"],
+): GameDetail | null {
+  const r = db
+    .prepare(
+      `SELECT a.appid, a.name, a.type, a.tag_ids_json, a.items_json, a.store_json, o.playtime_minutes, o.last_played, o.steamid
+       FROM apps a LEFT JOIN owned_games o ON o.appid = a.appid AND o.steamid = ? WHERE a.appid = ?`,
+    )
+    .get(steamId, appid) as
+    | {
+        appid: number;
+        name: string;
+        type: string | null;
+        tag_ids_json: string | null;
+        items_json: string | null;
+        store_json: string | null;
+        playtime_minutes: number | null;
+        last_played: number | null;
+        steamid: string | null;
+      }
+    | undefined;
+  if (!r) return null;
+
+  const items = r.items_json ? (JSON.parse(r.items_json) as StoreItem) : null;
+  const store = r.store_json ? (JSON.parse(r.store_json) as ReturnType<typeof trimDetails>) : null;
+  const tagIds = r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [];
+  const tagNames = new Map(
+    (db.prepare(`SELECT tagid, name FROM tags WHERE tagid IN (${tagIds.map(() => "?").join(",") || "NULL"})`).all(...tagIds) as {
+      tagid: number;
+      name: string;
+    }[]).map((t) => [t.tagid, t.name]),
+  );
+
+  const facts = loadAppFacts(db, steamId).filter((f) => f.appid === appid);
+  const collections = collectionRows(db, steamId)
+    .filter((c) => {
+      if (c.kind !== "dynamic") return manualMembers(c).has(appid);
+      const res = evaluateDynamic(c.filter_json ? JSON.parse(c.filter_json) : null, JSON.parse(c.added_json), JSON.parse(c.removed_json), facts);
+      return res.members?.has(appid) ?? false;
+    })
+    .map((c) => ({ id: c.id, name: c.name }));
+
+  const releaseUnix = items?.release?.original_release_date ?? items?.release?.steam_release_date;
+  return {
+    appid,
+    name: r.name,
+    type: r.type,
+    owned: r.steamid !== null,
+    playtime: r.playtime_minutes ?? 0,
+    lastPlayed: r.last_played,
+    release: store?.release_date?.date ?? (releaseUnix ? new Date(releaseUnix * 1000).toISOString().slice(0, 10) : null),
+    developers: store?.developers ?? items?.basic_info?.developers?.map((d) => d.name) ?? [],
+    publishers: store?.publishers ?? items?.basic_info?.publishers?.map((p) => p.name) ?? [],
+    shortDescription: store?.short_description ? htmlToText(store.short_description, 600) : (items?.basic_info?.short_description ?? null),
+    about: store?.about_the_game ? htmlToText(store.about_the_game) : null,
+    genres: store?.genres?.map((g) => g.description) ?? [],
+    tags: tagIds.filter((id) => tagNames.has(id)).map((id) => ({ id, name: tagNames.get(id)! })),
+    collections,
+    screenshots: (store?.screenshots ?? []).map((s, index) => ({ index, full: s.path_full })),
+    metacritic: store?.metacritic?.score ?? null,
+    website: store?.website ?? null,
+    img: versions(appid, r.items_json),
+    storeLoaded: store !== null,
   };
 }

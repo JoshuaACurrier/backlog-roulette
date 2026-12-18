@@ -1,0 +1,120 @@
+import { useEffect, useState } from "react";
+import { formatDate, formatPlaytime, getJson, imageUrl, type GameDetail } from "../api";
+import { Link } from "../router";
+
+export function GamePage({ appid }: { appid: number }) {
+  const [game, setGame] = useState<GameDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [heroBroken, setHeroBroken] = useState(false);
+
+  useEffect(() => {
+    setGame(null);
+    setError(null);
+    setHeroBroken(false);
+    getJson<GameDetail>(`/api/games/${appid}`).then(setGame, (e: Error) => setError(e.message));
+  }, [appid]);
+
+  if (error) return <p className="bad">{error}</p>;
+  if (!game) return <p className="muted">Loading…</p>;
+
+  const hero = imageUrl(game.appid, "hero", game.img.hero);
+  const header = imageUrl(game.appid, "header", game.img.header);
+  const people = [...new Set([...game.developers, ...game.publishers])];
+
+  return (
+    <article className="game">
+      <div className="hero">
+        {hero && !heroBroken ? <img src={hero} alt="" onError={() => setHeroBroken(true)} /> : <div className="hero-blank" />}
+        <div className="hero-text">
+          <h1>{game.name}</h1>
+          {people.length > 0 && <p className="muted">{people.join(" · ")}</p>}
+        </div>
+      </div>
+
+      <div className="game-actions">
+        <a className="play" href={`steam://run/${game.appid}`}>
+          Play
+        </a>
+        <a className="secondary" href={`https://store.steampowered.com/app/${game.appid}`} target="_blank" rel="noreferrer">
+          Store page
+        </a>
+        {game.website && (
+          <a className="secondary" href={game.website} target="_blank" rel="noreferrer">
+            Website
+          </a>
+        )}
+      </div>
+
+      <div className="game-body">
+        <div className="game-main">
+          {game.shortDescription && <p className="lead">{game.shortDescription}</p>}
+          {!game.storeLoaded && <p className="muted">Store page not loaded yet: the background crawl will get to it.</p>}
+          {game.screenshots.length > 0 && (
+            <div className="shots">
+              {game.screenshots.map((s) => (
+                <a key={s.index} href={s.full} target="_blank" rel="noreferrer">
+                  <img src={`/api/img/${game.appid}/shot/${s.index}`} alt={`Screenshot ${s.index + 1}`} loading="lazy" />
+                </a>
+              ))}
+            </div>
+          )}
+          {game.about && <p className="about">{game.about}</p>}
+        </div>
+
+        <aside className="game-side card">
+          {header && <img className="header-img" src={header} alt="" />}
+          <dl>
+            <dt>Playtime</dt>
+            <dd>{formatPlaytime(game.playtime)}</dd>
+            <dt>Last played</dt>
+            <dd>{formatDate(game.lastPlayed)}</dd>
+            <dt>Released</dt>
+            <dd>{game.release ?? "—"}</dd>
+            {game.metacritic !== null && (
+              <>
+                <dt>Metacritic</dt>
+                <dd>{game.metacritic}</dd>
+              </>
+            )}
+            {game.genres.length > 0 && (
+              <>
+                <dt>Genres</dt>
+                <dd>{game.genres.join(", ")}</dd>
+              </>
+            )}
+            {game.type && game.type !== "game" && (
+              <>
+                <dt>Type</dt>
+                <dd>{game.type}</dd>
+              </>
+            )}
+          </dl>
+          {game.collections.length > 0 && (
+            <>
+              <h2>Collections</h2>
+              <div className="chips">
+                {game.collections.map((c) => (
+                  <Link key={c.id} className="chip" to={`/library?col=${encodeURIComponent(c.id)}`}>
+                    {c.name}
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
+          {game.tags.length > 0 && (
+            <>
+              <h2>Tags</h2>
+              <div className="chips">
+                {game.tags.map((t) => (
+                  <Link key={t.id} className="chip" to={`/library?tag=${t.id}`}>
+                    {t.name}
+                  </Link>
+                ))}
+              </div>
+            </>
+          )}
+        </aside>
+      </div>
+    </article>
+  );
+}

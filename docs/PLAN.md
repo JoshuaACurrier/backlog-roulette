@@ -98,6 +98,16 @@ Checks:
 
 ## M2: library UI
 
+**Status:** built. On the real library, `/api/library` returns 1,698 games in 453 KB in about 60 ms. Grid covers average about 110 KB, so the full background fill is about 200 MB.
+
+- **Artwork cache** (added to M2 at the owner's request): `/api/img/:appid/capsule|header|hero` and `/api/img/:appid/shot/:n` serve from `IMAGE_CACHE_DIR`, fetching from Steam's CDN the first time.
+  - Versioned URLs (`?v=`, a hash of Steam's asset path) are served `immutable`, so browsers keep them too.
+  - Images Steam doesn't have are remembered for a week.
+  - Size-capped by `IMAGE_CACHE_MAX_MB` (default 2 GB), removing the least recently viewed first.
+  - After each sync, an `images` job fills in grid covers for every playable game, unplayed first, stopping at 80% of the cap.
+  - The cache lives outside `BACKUP_DIR` and isn't backed up.
+- A game page whose store page the crawl hasn't reached yet fetches it on demand.
+- `/api/health` logs at warn level, so Docker's per-minute health check stays out of the log.
 - `GET /api/library` returns the whole library in one response (about 1.7k compact rows). Sorting, filtering and search happen in the browser.
 - `GET /api/apps/:appid` returns the store details, your playtime and the collections the game is in.
 - The UI has a grid and a table view; sort by name, playtime, last played or release date; filter by collection, tag or played state; and search. The game page shows artwork, developer, publisher, description, tags and playtime.

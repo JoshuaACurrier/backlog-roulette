@@ -4,6 +4,7 @@ import { openDb } from "./db.js";
 import { buildApp } from "./app.js";
 import { makeNotifier } from "./notify.js";
 import { JobRunner, Scheduler } from "./sync/scheduler.js";
+import { ImageCache } from "./images.js";
 
 const config = loadConfig();
 const db = openDb(path.join(config.dataDir, "backlog.db"));
@@ -11,8 +12,9 @@ const db = openDb(path.join(config.dataDir, "backlog.db"));
 // The app's logger isn't built yet when the scheduler is; route through it once it is.
 let log: (level: "info" | "warn", msg: string) => void = (level, msg) => console[level](msg);
 const jobs = new JobRunner(db, makeNotifier(config.notifyUrl, (m) => log("warn", m)), (l, m) => log(l, m));
-const scheduler = new Scheduler(db, config, jobs);
-const app = await buildApp(config, db, { logger: true, sync: scheduler });
+const images = new ImageCache(db, config.imageCacheDir, config.imageCacheMaxBytes);
+const scheduler = new Scheduler(db, config, jobs, {}, images);
+const app = await buildApp(config, db, { logger: true, sync: scheduler, images });
 log = (level, msg) => app.log[level](msg);
 
 if (!config.steamApiKey || !config.steamId) {
