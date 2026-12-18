@@ -12,7 +12,7 @@ interface CollectionSummary {
   id: string;
   name: string;
   kind: string;
-  count: number;
+  count: number | null;
   importedAt: number;
 }
 
@@ -69,7 +69,7 @@ export function App() {
             {collections.map((c) => (
               <li key={c.id}>
                 <span>{c.name}</span>
-                <span className="muted">{c.kind === "dynamic" ? "dynamic" : c.count}</span>
+                <span className="muted">{c.count ?? "dynamic"}</span>
               </li>
             ))}
           </ul>

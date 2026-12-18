@@ -6,7 +6,9 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "${HOST_PORT:-8080}:8080"
+      # Loopback by default, for a tunnel or reverse proxy on the same host.
+      # Set BIND_ADDR=0.0.0.0 in .env to open it to your LAN.
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8080}:8080"
     volumes:
       - backlog-data:/data
 

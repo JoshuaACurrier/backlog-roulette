@@ -32,7 +32,7 @@ It does not use SteamDB, which has no public API.
 
 - A Steam Web API key: <https://steamcommunity.com/dev/apikey>
 - Your SteamID64, and your Steam profile's **Game details** set to **Public**
-- Docker, or Node.js 22.13+ (it uses the built-in `node:sqlite`)
+- Docker, or Node.js 24+ (it uses the built-in `node:sqlite`)
 
 ## Quick start (Docker)
 
@@ -40,10 +40,15 @@ It does not use SteamDB, which has no public API.
 git clone https://github.com/JoshuaACurrier/backlog-roulette.git
 cd backlog-roulette
 cp .env.example .env    # fill in STEAM_API_KEY, STEAM_ID, SYNC_TOKEN
+                        # and set BIND_ADDR=0.0.0.0 to reach it from your network
 docker compose up -d --build
 ```
 
 Open `http://<server>:8080`.
+
+The port binds to `127.0.0.1` by default, so only the host itself can reach it. That suits a tunnel or reverse proxy on the same machine. Set `BIND_ADDR=0.0.0.0` for plain LAN use.
+
+**Prebuilt image:** every push to `main` publishes `ghcr.io/joshuaacurrier/backlog-roulette:latest` (and `:sha-<commit>`). To use it, replace `build: .` in `compose.yml` with `image: ghcr.io/joshuaacurrier/backlog-roulette:latest`, then run `docker compose pull && docker compose up -d`.
 
 Then, on the Windows PC where Steam is installed, sync your collections. The first run saves the settings and adds an hourly scheduled task:
 
@@ -63,6 +68,8 @@ All settings are environment variables; see [.env.example](.env.example).
 | `AUTH_MODE` | `none` (default) or `cloudflare-access` |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Needed for `cloudflare-access` |
 | `PORT`, `DATA_DIR` | Listen port (8080) and data folder (`./data`, `/data` in Docker) |
+| `HOST_PORT`, `BIND_ADDR` | Docker Compose only: host port (8080) and bind address (`127.0.0.1`) |
+| `TZ` | Container time zone for the nightly sync, e.g. `America/New_York` (default UTC) |
 
 **Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
 
@@ -85,7 +92,7 @@ npm run spike      # data check: run on the Steam PC, prints your collections an
 - [ ] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history
 - [ ] **M4** Achievements, How Long To Beat (optional), polish
 
-Design notes: [docs/DESIGN.md](docs/DESIGN.md).
+Build and deploy plan: [docs/PLAN.md](docs/PLAN.md). Design notes: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## License
 

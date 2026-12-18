@@ -6,10 +6,15 @@ import type { SteamCollection } from "./steam/collections.js";
 export type Db = DatabaseSync;
 
 /**
+ * Schema migrations, applied in order and tracked in PRAGMA user_version: migration i
+ * takes the database to version i + 1. Append new ones; never edit one that has shipped.
+ *
  * Store data (apps) is shared; everything personal is keyed by SteamID64, so one server
  * can hold several people's libraries later without a schema change.
  */
-const SCHEMA = `
+const MIGRATIONS: string[] = [
+  // 1: initial schema. IF NOT EXISTS because v0.1 databases have these tables at version 0.
+  `
 CREATE TABLE IF NOT EXISTS apps (
   appid            INTEGER PRIMARY KEY,
   name             TEXT NOT NULL,
@@ -63,14 +68,42 @@ CREATE TABLE IF NOT EXISTS settings (
   value_json TEXT NOT NULL,
   PRIMARY KEY (steamid, key)
 );
-`;
+`,
+];
 
-/** Opens (and creates) the database. Pass ":memory:" for tests. */
+export const SCHEMA_VERSION = MIGRATIONS.length;
+
+export function schemaVersion(db: Db): number {
+  return (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+}
+
+/** Brings the database up to SCHEMA_VERSION, one transaction per migration. */
+function migrate(db: Db): void {
+  const current = schemaVersion(db);
+  if (current > SCHEMA_VERSION) {
+    throw new Error(
+      `Database schema is version ${current}, newer than this build supports (${SCHEMA_VERSION}). Run a newer image.`,
+    );
+  }
+  for (let v = current; v < SCHEMA_VERSION; v++) {
+    db.exec("BEGIN");
+    try {
+      db.exec(MIGRATIONS[v]);
+      db.exec(`PRAGMA user_version = ${v + 1}`);
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw new Error(`Schema migration to version ${v + 1} failed: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** Opens (and creates) the database and applies pending migrations. Pass ":memory:" for tests. */
 export function openDb(file: string): Db {
   if (file !== ":memory:") fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
-  db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
@@ -107,21 +140,31 @@ export interface CollectionSummary {
   id: string;
   name: string;
   kind: string;
-  count: number;
+  /** Games in a manual collection; null for a dynamic one until it can be evaluated (M1). */
+  count: number | null;
   importedAt: number;
 }
 
 export function listCollections(db: Db, steamId: string): CollectionSummary[] {
   const rows = db
     .prepare(
-      `SELECT id, name, kind, added_json, imported_at FROM collections WHERE steamid = ? ORDER BY name COLLATE NOCASE`,
+      `SELECT id, name, kind, added_json, removed_json, imported_at
+       FROM collections WHERE steamid = ? ORDER BY name COLLATE NOCASE`,
     )
-    .all(steamId) as { id: string; name: string; kind: string; added_json: string; imported_at: number }[];
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    kind: r.kind,
-    count: (JSON.parse(r.added_json) as number[]).length,
-    importedAt: r.imported_at,
-  }));
+    .all(steamId) as {
+    id: string;
+    name: string;
+    kind: string;
+    added_json: string;
+    removed_json: string;
+    imported_at: number;
+  }[];
+  return rows.map((r) => {
+    let count: number | null = null;
+    if (r.kind !== "dynamic") {
+      const removed = new Set(JSON.parse(r.removed_json) as number[]);
+      count = new Set((JSON.parse(r.added_json) as number[]).filter((id) => !removed.has(id))).size;
+    }
+    return { id: r.id, name: r.name, kind: r.kind, count, importedAt: r.imported_at };
+  });
 }

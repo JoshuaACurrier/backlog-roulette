@@ -7,6 +7,7 @@ import type { Config } from "./config.js";
 import { listCollections, replaceCollections, type Db } from "./db.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
+import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const VERSION = "0.1.0";
@@ -16,14 +17,27 @@ const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
 
 export interface AppOptions {
   logger?: boolean;
+  /** Where log lines go when logging is on; defaults to stdout (tests capture it). */
+  logStream?: NodeJS.WritableStream;
   /** Built frontend folder; defaults to dist/web next to the compiled server. */
   webRoot?: string;
+  /** Replaces the Cloudflare Access key set (tests only). */
+  accessKeys?: JWTVerifyGetKey;
 }
 
-export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): Promise<FastifyInstance> {
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 20 * 1024 * 1024 });
+/**
+ * Headers that carry secrets. Fastify's default request log doesn't include headers;
+ * this keeps them out if a log line ever does.
+ */
+const REDACTED_LOG_PATHS = ["req.headers.authorization", 'req.headers["cf-access-jwt-assertion"]', "req.headers.cookie"];
 
-  const guard = makeAccessGuard(config);
+export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): Promise<FastifyInstance> {
+  const logger = opts.logger
+    ? { redact: REDACTED_LOG_PATHS, ...(opts.logStream ? { stream: opts.logStream } : {}) }
+    : false;
+  const app = Fastify({ logger, bodyLimit: 20 * 1024 * 1024 });
+
+  const guard = makeAccessGuard(config, opts.accessKeys);
   if (guard) {
     app.addHook("onRequest", async (req, reply) => {
       const route = req.url.split("?")[0];

@@ -45,6 +45,22 @@ test("default exclusions: Hidden plus finished or ruled-out manual collections",
   assert.deepEqual(ids.sort(), ["hidden", "uc-a", "uc-b"]);
 });
 
+test("exclusion names: finished or ruled-out names match, backlog-sounding names don't", () => {
+  const manual = (name: string) => ({
+    id: name,
+    name,
+    kind: "manual" as const,
+    added: [],
+    removed: [],
+    filterSpec: null,
+    builtin: false,
+  });
+  const excluded = ["Completed Games", "Done With", "Never Play", "never gonna play", "Abandoned", "Dropped", "Beaten"];
+  const kept = ["Beat 'em ups", "To Be Played", "Unplayed", "Played a bit", "next games", "Doneness", "Party games"];
+  const ids = defaultExcludedCollectionIds([...excluded, ...kept].map(manual));
+  assert.deepEqual(ids.sort(), [...excluded].sort());
+});
+
 test("rejects files that aren't a namespace array", () => {
   assert.throws(() => parseCollections("{}"), /expected a JSON array/);
 });

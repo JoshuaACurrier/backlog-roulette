@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { listCollections, openDb, replaceCollections, SCHEMA_VERSION, schemaVersion } from "../src/db.js";
+
+const STEAM_ID = "76561197960278073";
+
+function tempDbFile(): string {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "br-db-")), "backlog.db");
+}
+
+test("a new database is migrated to the latest schema version", () => {
+  const db = openDb(":memory:");
+  assert.equal(schemaVersion(db), SCHEMA_VERSION);
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[];
+  for (const t of ["apps", "owned_games", "collections", "picks", "exclusions", "settings"]) {
+    assert.ok(tables.some((r) => r.name === t), `missing table ${t}`);
+  }
+});
+
+test("a v0.1 database (tables present, user_version 0) migrates and keeps its data", () => {
+  const file = tempDbFile();
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE collections (
+    steamid TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL,
+    added_json TEXT NOT NULL, removed_json TEXT NOT NULL, filter_json TEXT, imported_at INTEGER NOT NULL,
+    PRIMARY KEY (steamid, id))`);
+  old.exec(`INSERT INTO collections VALUES ('${STEAM_ID}', 'favorite', 'Favorites', 'manual', '[1,2]', '[]', NULL, 1)`);
+  old.close();
+
+  const db = openDb(file);
+  assert.equal(schemaVersion(db), SCHEMA_VERSION);
+  assert.equal(listCollections(db, STEAM_ID)[0].count, 2);
+  db.close();
+
+  // Reopening is a no-op.
+  const again = openDb(file);
+  assert.equal(schemaVersion(again), SCHEMA_VERSION);
+  again.close();
+});
+
+test("a database from a newer build is refused rather than downgraded", () => {
+  const file = tempDbFile();
+  const newer = new DatabaseSync(file);
+  newer.exec(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+  newer.close();
+  assert.throws(() => openDb(file), /newer than this build supports/);
+});
+
+test("collection counts leave out removed games, and dynamic ones have no count yet", () => {
+  const db = openDb(":memory:");
+  replaceCollections(db, STEAM_ID, [
+    { id: "uc-a", name: "Manual", kind: "manual", added: [1, 2, 3], removed: [2], filterSpec: null, builtin: false },
+    { id: "uc-b", name: "Tagged", kind: "dynamic", added: [9], removed: [], filterSpec: { filterGroups: [] }, builtin: false },
+  ]);
+  const byId = Object.fromEntries(listCollections(db, STEAM_ID).map((c) => [c.id, c.count]));
+  assert.deepEqual(byId, { "uc-a": 2, "uc-b": null });
+});

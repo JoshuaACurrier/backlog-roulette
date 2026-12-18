@@ -63,8 +63,10 @@ export function parseCollections(raw: string | unknown): SteamCollection[] {
 /**
  * Collections a backlog randomizer should skip by default: Hidden, plus any whose name
  * says the game is finished or ruled out ("Completed", "Done With", "Never Play", ...).
+ * "beat" and "played" are left out on purpose: they match backlog names such as
+ * "Beat 'em ups" and "To Be Played".
  */
-const FINISHED_PATTERN = /\b(complete[ds]?|completion|finished|beaten|beat|done|never|abandon(ed)?|dropped|played)\b/i;
+const FINISHED_PATTERN = /\b(complete[ds]?|completion|finished|beaten|done|never|abandon(ed)?|dropped)\b/i;
 
 export function defaultExcludedCollectionIds(collections: SteamCollection[]): string[] {
   return collections

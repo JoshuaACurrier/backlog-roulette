@@ -1,4 +1,4 @@
-import { createRemoteJWKSet, jwtVerify } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Config } from "./config.js";
@@ -8,15 +8,17 @@ export type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<Fastif
 /**
  * With AUTH_MODE=cloudflare-access, every request must carry a valid Cloudflare Access JWT,
  * so a request that reaches the server without going through Access is refused.
- * Returns null when auth is off.
+ * The token's signature is checked against the team's published keys, along with its
+ * issuer, audience and expiry; a token that is merely present is not enough.
+ * Returns null when auth is off. `keys` replaces the team's key set (tests only).
  */
-export function makeAccessGuard(config: Config): Guard | null {
+export function makeAccessGuard(config: Config, keys?: JWTVerifyGetKey): Guard | null {
   if (config.authMode !== "cloudflare-access") return null;
   if (!config.cfAccessTeamDomain || !config.cfAccessAud) {
     throw new Error("AUTH_MODE=cloudflare-access needs CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD");
   }
   const issuer = `https://${config.cfAccessTeamDomain}`;
-  const jwks = createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
+  const jwks = keys ?? createRemoteJWKSet(new URL(`${issuer}/cdn-cgi/access/certs`));
   return async (req, reply) => {
     const token = req.headers["cf-access-jwt-assertion"];
     if (typeof token !== "string" || !token) {
