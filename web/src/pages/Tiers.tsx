@@ -414,7 +414,11 @@ function PickerModal({
   const header = imageUrl(game.appid, "header", game.img.header);
   return (
     <Modal title={game.name} onClose={onClose}>
-      {header && <img className="picker-art" src={header} alt="" />}
+      {header && (
+        <Link to={`/game/${game.appid}`} title={`${game.name}: game page`}>
+          <img className="picker-art" src={header} alt="" />
+        </Link>
+      )}
       <p className="muted small">
         {formatPlaytime(game.playtime)} · <Link to={`/game/${game.appid}`}>Game page</Link>
       </p>

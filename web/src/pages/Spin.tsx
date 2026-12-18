@@ -283,14 +283,14 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
   const hero = imageUrl(g.appid, "hero", g.img.hero);
   return (
     <section className="reveal" ref={box}>
-      <div className="reveal-art">
+      <Link className="reveal-art" to={`/game/${g.appid}`} title={`${g.name}: game page`}>
         {hero && !heroBroken ? <img src={hero} alt="" onError={() => setHeroBroken(true)} /> : <div className="hero-blank" />}
         <div className="reveal-title">
           <span className="muted">Tonight you're playing</span>
           <h1>{g.name}</h1>
           {detail && detail.developers.length > 0 && <p className="muted">{detail.developers.join(" · ")}</p>}
         </div>
-      </div>
+      </Link>
       <div className="reveal-body">
         {detail?.shortDescription && <p className="lead">{detail.shortDescription}</p>}
         {detail && detail.tags.length > 0 && (

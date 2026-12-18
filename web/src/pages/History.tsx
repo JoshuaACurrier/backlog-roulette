@@ -72,7 +72,9 @@ export function HistoryPage() {
           const summary = filterSummary(h, names);
           return (
             <li key={h.id}>
-              {header ? <img src={header} alt="" loading="lazy" /> : <div className="thumb-blank" />}
+              <Link to={`/game/${h.appid}`} className="history-thumb" tabIndex={-1} aria-hidden>
+                {header ? <img src={header} alt="" loading="lazy" /> : <div className="thumb-blank" />}
+              </Link>
               <div>
                 <Link to={`/game/${h.appid}`} className="history-name">
                   {h.name}

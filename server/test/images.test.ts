@@ -107,6 +107,26 @@ test("cache: non-image responses and foreign hosts are refused", async () => {
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 
+test("cache: a screenshot's thumbnail and full size are cached separately", async () => {
+  const db = libraryDb(1);
+  const cache = new ImageCache(db, tempDir(), 10_000_000);
+  db.prepare("UPDATE apps SET store_json = ? WHERE appid = 1").run(
+    JSON.stringify({ screenshots: [{ path_thumbnail: `${CDN}t.jpg`, path_full: `${CDN}f.jpg` }] }),
+  );
+  const fetchMock = mockCdn();
+  const thumb = await cache.get(1, "shot", 0);
+  const full = await cache.get(1, "shotfull", 0);
+  assert.ok(thumb && full);
+  assert.notEqual(thumb.file, full.file);
+  assert.deepEqual(
+    fetchMock.mock.calls.map((c) => String(c.arguments[0])),
+    [`${CDN}t.jpg`, `${CDN}f.jpg`],
+  );
+  assert.ok(await cache.get(1, "shotfull", 0));
+  assert.equal(fetchMock.mock.callCount(), 2, "the second view comes from disk");
+  assert.equal(await cache.get(1, "shotfull", 1), null, "no such screenshot");
+});
+
 test("cache: past the cap, least recently viewed images are removed", async () => {
   const db = libraryDb(5);
   const dir = tempDir();

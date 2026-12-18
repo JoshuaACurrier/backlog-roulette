@@ -13,8 +13,11 @@ import type { StoreItem } from "./steam/api.js";
  * Images aren't part of the database backups: they can always be fetched again.
  */
 
-export type ImageKind = "capsule" | "header" | "hero" | "shot";
-export const IMAGE_KINDS: ImageKind[] = ["capsule", "header", "hero", "shot"];
+/** "shot" is a screenshot's thumbnail; "shotfull" the full size, fetched when someone opens it. */
+export type ImageKind = "capsule" | "header" | "hero" | "shot" | "shotfull";
+export const IMAGE_KINDS: ImageKind[] = ["capsule", "header", "hero", "shot", "shotfull"];
+type ScreenshotKind = "shot" | "shotfull";
+export const isScreenshotKind = (k: ImageKind): k is ScreenshotKind => k === "shot" || k === "shotfull";
 
 const CDN = "https://shared.akamai.steamstatic.com/store_item_assets/";
 /** Only these hosts are fetched from; image URLs come from Steam data, never from a request. */
@@ -28,7 +31,7 @@ const now = () => Math.floor(Date.now() / 1000);
 const shortHash = (s: string) => crypto.createHash("sha1").update(s).digest("hex").slice(0, 10);
 
 /** Asset file names by kind, best first. The game page's banner falls back to the header. */
-const ASSET_KEYS: Record<Exclude<ImageKind, "shot">, { asset: string; plain: string }[]> = {
+const ASSET_KEYS: Record<Exclude<ImageKind, ScreenshotKind>, { asset: string; plain: string }[]> = {
   capsule: [{ asset: "library_capsule", plain: "library_600x900.jpg" }],
   header: [{ asset: "header", plain: "header.jpg" }],
   hero: [
@@ -47,9 +50,11 @@ interface AppImageData {
  * paths given in GetItems `assets`; apps without store data get the plain legacy paths.
  */
 export function imageCandidates(appid: number, kind: ImageKind, data: AppImageData | undefined, index = 0): string[] {
-  if (kind === "shot") {
-    const shots = data?.store_json ? (JSON.parse(data.store_json).screenshots as { path_thumbnail?: string }[] | undefined) : undefined;
-    const url = shots?.[index]?.path_thumbnail;
+  if (isScreenshotKind(kind)) {
+    const shots = data?.store_json
+      ? (JSON.parse(data.store_json).screenshots as { path_thumbnail?: string; path_full?: string }[] | undefined)
+      : undefined;
+    const url = kind === "shot" ? shots?.[index]?.path_thumbnail : shots?.[index]?.path_full;
     return url ? [url] : [];
   }
   const assets = data?.items_json ? (JSON.parse(data.items_json) as StoreItem).assets : undefined;
@@ -58,7 +63,7 @@ export function imageCandidates(appid: number, kind: ImageKind, data: AppImageDa
 
 type Assets = StoreItem["assets"];
 
-function assetCandidates(appid: number, kind: Exclude<ImageKind, "shot">, assets: Assets): string[] {
+function assetCandidates(appid: number, kind: Exclude<ImageKind, ScreenshotKind>, assets: Assets): string[] {
   const format = typeof assets?.asset_url_format === "string" ? assets.asset_url_format : null;
   const urls: string[] = [];
   for (const { asset, plain } of ASSET_KEYS[kind]) {
@@ -184,7 +189,7 @@ export class ImageCache {
       if (body.length > MAX_IMAGE_BYTES || body.length === 0) continue;
 
       const ext = contentType === "image/png" ? "png" : contentType === "image/webp" ? "webp" : "jpg";
-      const rel = path.join(String(appid), `${kind}${kind === "shot" ? `-${index}` : ""}-${version}.${ext}`);
+      const rel = path.join(String(appid), `${kind}${isScreenshotKind(kind) ? `-${index}` : ""}-${version}.${ext}`);
       const abs = path.join(this.dir, rel);
       fs.mkdirSync(path.dirname(abs), { recursive: true });
       const tmp = `${abs}.${process.pid}.tmp`;
@@ -236,7 +241,7 @@ export class ImageCache {
 }
 
 export function cacheKey(appid: number, kind: ImageKind, index = 0): string {
-  return kind === "shot" ? `${appid}:shot:${index}` : `${appid}:${kind}`;
+  return isScreenshotKind(kind) ? `${appid}:${kind}:${index}` : `${appid}:${kind}`;
 }
 
 /**

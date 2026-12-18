@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Config } from "./config.js";
 import { replaceCollections, type Db } from "./db.js";
 import { gameDetail, libraryListing, libraryProgress, listCollections } from "./library.js";
-import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, type ImageKind } from "./images.js";
+import { IMAGE_KINDS, ImageCache, ImageFetchError, imageVersions, isScreenshotKind, type ImageKind } from "./images.js";
 import { getAppDetails } from "./steam/api.js";
 import { trimDetails } from "./sync/store.js";
 import {
@@ -30,7 +30,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.5.0";
+const VERSION = "0.5.1";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -178,7 +178,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       const kind = req.params.kind as ImageKind;
       const index = req.params.index === undefined ? 0 : Number(req.params.index);
       if (!Number.isInteger(appid) || appid <= 0 || !IMAGE_KINDS.includes(kind)) return reply.code(404).send();
-      if (!Number.isInteger(index) || index < 0 || index > 50 || (kind !== "shot" && req.params.index !== undefined)) {
+      if (!Number.isInteger(index) || index < 0 || index > 50 || (!isScreenshotKind(kind) && req.params.index !== undefined)) {
         return reply.code(404).send();
       }
       let img;

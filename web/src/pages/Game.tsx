@@ -2,17 +2,20 @@ import { useEffect, useState } from "react";
 import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetail, type Tier } from "../api";
 import { Link } from "../router";
 import { TierButtons } from "./Tiers";
+import { Lightbox } from "../Lightbox";
 
 export function GamePage({ appid }: { appid: number }) {
   const [game, setGame] = useState<GameDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [heroBroken, setHeroBroken] = useState(false);
   const [tierError, setTierError] = useState<string | null>(null);
+  const [shot, setShot] = useState<number | null>(null);
 
   useEffect(() => {
     setGame(null);
     setError(null);
     setHeroBroken(false);
+    setShot(null);
     getJson<GameDetail>(`/api/games/${appid}`).then(setGame, (e: Error) => setError(e.message));
   }, [appid]);
 
@@ -72,11 +75,14 @@ export function GamePage({ appid }: { appid: number }) {
           {game.screenshots.length > 0 && (
             <div className="shots">
               {game.screenshots.map((s) => (
-                <a key={s.index} href={s.full} target="_blank" rel="noreferrer">
+                <button key={s.index} className="shot" onClick={() => setShot(s.index)} aria-label={`Open screenshot ${s.index + 1}`}>
                   <img src={`/api/img/${game.appid}/shot/${s.index}`} alt={`Screenshot ${s.index + 1}`} loading="lazy" />
-                </a>
+                </button>
               ))}
             </div>
+          )}
+          {shot !== null && (
+            <Lightbox appid={game.appid} indexes={game.screenshots.map((s) => s.index)} start={shot} onClose={() => setShot(null)} />
           )}
           {game.about && <p className="about">{game.about}</p>}
         </div>
