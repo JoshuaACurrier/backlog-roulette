@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { formatDate, formatPlaytime, getJson, imageUrl, type GameDetail } from "../api";
+import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetail, type Tier } from "../api";
 import { Link } from "../router";
+import { TierButtons } from "./Tiers";
 
 export function GamePage({ appid }: { appid: number }) {
   const [game, setGame] = useState<GameDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [heroBroken, setHeroBroken] = useState(false);
+  const [tierError, setTierError] = useState<string | null>(null);
 
   useEffect(() => {
     setGame(null);
@@ -20,6 +22,15 @@ export function GamePage({ appid }: { appid: number }) {
   const hero = imageUrl(game.appid, "hero", game.img.hero);
   const header = imageUrl(game.appid, "header", game.img.header);
   const people = [...new Set([...game.developers, ...game.publishers])];
+  const pickTier = (tier: Tier | null) => {
+    const before = game.tier;
+    setTierError(null);
+    setGame({ ...game, tier });
+    saveTier(game.appid, tier).catch((e: Error) => {
+      setTierError(e.message);
+      setGame((g) => g && { ...g, tier: before });
+    });
+  };
 
   return (
     <article className="game">
@@ -43,7 +54,16 @@ export function GamePage({ appid }: { appid: number }) {
             Website
           </a>
         )}
+        {game.owned && (
+          <div className="game-tier">
+            <TierButtons current={game.tier} onPick={pickTier} />
+            <Link className="small" to={`/tiers?game=${game.appid}`}>
+              Tier list →
+            </Link>
+          </div>
+        )}
       </div>
+      {tierError && <p className="bad small">{tierError}</p>}
 
       <div className="game-body">
         <div className="game-main">

@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import type { Db } from "./db.js";
 import { PLAYABLE_TYPES } from "./steam/api.js";
 import { defaultExcludedCollectionIds, type SteamCollection } from "./steam/collections.js";
@@ -11,8 +11,13 @@ import { loadAppFacts } from "./library.js";
  *   1. owned games with playtime at or under the threshold,
  *   2. that are games (or mods, or delisted),
  *   3. minus the excluded collections (Hidden among them unless "include hidden" is on),
- *   4. minus the games marked Never, and those marked Not tonight until it expires,
- *   5. narrowed by the spin's filters: one collection, and tags (any or all of them).
+ *   4. minus the games marked Never, those marked Not tonight until it expires, and
+ *      those in the tier list's Never again tier,
+ *   5. narrowed by the spin's filters: VR-only games out, one collection, and tags
+ *      (any or all of them).
+ *
+ * A spin with a seed phrase is reproducible: the same phrase on the same pool picks the
+ * same game (see seededDraws).
  */
 
 const DAY = 24 * 60 * 60;
@@ -124,7 +129,14 @@ export interface SpinFilters {
   collection?: string;
   /** Offer games in Hidden too. */
   includeHidden?: boolean;
+  /** Leave out games that need a headset (Steam's "VR Only" category). */
+  excludeVr?: boolean;
+  /** A phrase that decides the spin instead of chance (spins only, not the pool). */
+  seed?: string;
 }
+
+/** Steam store category "VR Only". "VR Supported" (53) games play fine without a headset. */
+export const VR_ONLY_CATEGORY = 54;
 
 export interface PoolGame {
   appid: number;
@@ -153,8 +165,8 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
   const settings = getSettings(db, steamId);
   const rows = db
     .prepare(
-      `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json FROM owned_games o JOIN apps a ON a.appid = o.appid
-       WHERE o.steamid = ? AND o.playtime_minutes <= ?`,
+      `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json FROM owned_games o JOIN apps a ON a.appid = o.appid
+       WHERE o.steamid = ? AND o.playtime_minutes <= ? ORDER BY o.appid`,
     )
     .all(steamId, settings.playtimeThresholdMinutes) as {
     appid: number;
@@ -162,6 +174,7 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     type: string | null;
     playtime_minutes: number;
     tag_ids_json: string | null;
+    category_ids_json: string | null;
   }[];
 
   const collections = collectionRows(db, steamId);
@@ -180,6 +193,8 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     appid: number;
   }[];
   for (const m of marks) out.add(m.appid);
+  const neverAgain = db.prepare("SELECT appid FROM tiers WHERE steamid = ? AND tier = 'never'").all(steamId) as { appid: number }[];
+  for (const t of neverAgain) out.add(t.appid);
 
   let only: Set<number> | null = null;
   if (filters.collection) {
@@ -192,6 +207,7 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     if (r.type !== null && !PLAYABLE_TYPES.includes(r.type)) continue;
     if (out.has(r.appid)) continue;
     if (only && !only.has(r.appid)) continue;
+    if (filters.excludeVr && r.category_ids_json && (JSON.parse(r.category_ids_json) as number[]).includes(VR_ONLY_CATEGORY)) continue;
     base.push({ appid: r.appid, name: r.name, tags: r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [] });
   }
 
@@ -216,33 +232,76 @@ export interface SpinGame {
 export interface SpinResult {
   pickId: number;
   game: SpinGame;
-  /** Games for the reel animation, ending on the pick. */
+  /** Games for the reel animation: the pick sits at pickIndex, with a few more after it. */
   reel: SpinGame[];
+  pickIndex: number;
   poolSize: number;
+  /** For a seeded spin: the phrase as used, the start of its hash, and the roll (1-based) it gave. */
+  seed?: { phrase: string; digest: string; roll: number };
 }
 
-const REEL_LENGTH = 32;
+const REEL_LENGTH = 36;
+/** Cards after the pick, so the reel looks like it stopped mid-strip. */
+const REEL_TAIL = 4;
+
+/** Seed phrases are compared without case or extra spaces: "Banana " and "banana" are one seed. */
+export function normalizeSeed(phrase: string): string {
+  return phrase.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase().slice(0, 100);
+}
+
+/**
+ * Uniform draws in [0, n) from SHA-256(phrase, counter): the first draw picks the game.
+ * Rejection sampling keeps every game equally likely for a random phrase.
+ */
+export function seededDraws(phrase: string): { digest: string; next: (n: number) => number } {
+  let counter = 0;
+  const block = () => createHash("sha256").update(`backlog-roulette\0${phrase}\0${counter++}`).digest();
+  const digest = createHash("sha256").update(`backlog-roulette\0${phrase}\0${0}`).digest("hex").slice(0, 8);
+  const RANGE = 2 ** 48;
+  return {
+    digest,
+    next(n: number) {
+      const limit = RANGE - (RANGE % n);
+      for (;;) {
+        const v = block().readUIntBE(0, 6);
+        if (v < limit) return v % n;
+      }
+    },
+  };
+}
 
 function spinGame(db: Db, appid: number, name: string): SpinGame {
   const row = db.prepare("SELECT items_json FROM apps WHERE appid = ?").get(appid) as { items_json: string | null } | undefined;
   return { appid, name, img: imageVersions(appid, row?.items_json ?? null) };
 }
 
-/** Picks one game at random (crypto-grade) and records it in the history. Null when the pool is empty. */
+/**
+ * Picks one game, at random (crypto-grade) or by the seed phrase, and records it in the
+ * history. Null when the pool is empty.
+ */
 export function spin(db: Db, steamId: string, filters: SpinFilters = {}, now = nowSeconds()): SpinResult | null {
   const { games } = buildPool(db, steamId, filters, now);
   if (!games.length) return null;
-  const pick = games[randomInt(games.length)];
+  const phrase = filters.seed ? normalizeSeed(filters.seed) : "";
+  const seeded = phrase ? seededDraws(phrase) : null;
+  const draw = seeded ? seeded.next : randomInt;
+  const pickAt = draw(games.length);
+  const pick = games[pickAt];
 
-  // The reel shows other games from the same pool (repeats allowed when it's small), then the pick.
+  // The reel shows other games from the same pool (repeats allowed when it's small), with
+  // the pick near the end.
   const others = games.filter((g) => g.appid !== pick.appid);
+  const game = spinGame(db, pick.appid, pick.name);
+  const pickIndex = REEL_LENGTH - REEL_TAIL - 1;
   const reel: SpinGame[] = [];
-  for (let i = 0; i < REEL_LENGTH - 1; i++) {
-    const g = others.length ? others[randomInt(others.length)] : pick;
+  for (let i = 0; i < REEL_LENGTH; i++) {
+    if (i === pickIndex) {
+      reel.push(game);
+      continue;
+    }
+    const g = others.length ? others[draw(others.length)] : pick;
     reel.push(spinGame(db, g.appid, g.name));
   }
-  const game = spinGame(db, pick.appid, pick.name);
-  reel.push(game);
 
   const playtime = db.prepare("SELECT playtime_minutes FROM owned_games WHERE steamid = ? AND appid = ?").get(steamId, pick.appid) as {
     playtime_minutes: number;
@@ -251,11 +310,20 @@ export function spin(db: Db, steamId: string, filters: SpinFilters = {}, now = n
     ...(filters.tags?.length ? { tags: filters.tags, tagMode: filters.tagMode ?? "any" } : {}),
     ...(filters.collection ? { collection: filters.collection } : {}),
     ...(filters.includeHidden ? { includeHidden: true } : {}),
+    ...(filters.excludeVr ? { excludeVr: true } : {}),
+    ...(phrase ? { seed: phrase } : {}),
   };
   const res = db
     .prepare("INSERT INTO picks (steamid, appid, picked_at, playtime_at_pick, filters_json) VALUES (?, ?, ?, ?, ?)")
     .run(steamId, pick.appid, now, playtime.playtime_minutes, Object.keys(cleanFilters).length ? JSON.stringify(cleanFilters) : null);
-  return { pickId: Number(res.lastInsertRowid), game, reel, poolSize: games.length };
+  return {
+    pickId: Number(res.lastInsertRowid),
+    game,
+    reel,
+    pickIndex,
+    poolSize: games.length,
+    ...(seeded ? { seed: { phrase, digest: seeded.digest, roll: pickAt + 1 } } : {}),
+  };
 }
 
 // --- Outcomes ---

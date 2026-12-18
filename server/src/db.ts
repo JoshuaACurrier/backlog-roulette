@@ -111,6 +111,17 @@ ALTER TABLE picks ADD COLUMN filters_json TEXT;
 ALTER TABLE picks ADD COLUMN outcome_at INTEGER;
 CREATE INDEX picks_by_time ON picks (steamid, picked_at);
 `,
+  // 5: the tier list. One tier per game; placed_at orders a tier newest first.
+  `
+CREATE TABLE tiers (
+  steamid   TEXT NOT NULL,
+  appid     INTEGER NOT NULL,
+  tier      TEXT NOT NULL,
+  placed_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
+CREATE INDEX tiers_by_tier ON tiers (steamid, tier, placed_at);
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

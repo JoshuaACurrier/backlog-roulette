@@ -82,6 +82,7 @@ export interface GameDetail {
   website: string | null;
   img: { capsule: string | null; header: string | null; hero: string | null };
   storeLoaded: boolean;
+  tier: Tier | null;
 }
 
 export async function getJson<T>(url: string): Promise<T> {
@@ -138,7 +139,9 @@ export interface SpinResult {
   pickId: number;
   game: SpinGame;
   reel: SpinGame[];
+  pickIndex: number;
   poolSize: number;
+  seed?: { phrase: string; digest: string; roll: number };
 }
 
 export type Outcome = "play" | "reroll" | "not_tonight" | "never";
@@ -148,6 +151,8 @@ export interface SpinFilters {
   tagMode?: "any" | "all";
   collection?: string;
   includeHidden?: boolean;
+  excludeVr?: boolean;
+  seed?: string;
 }
 
 export interface HistoryEntry {
@@ -186,4 +191,29 @@ export async function sendJson<T>(method: "POST" | "PUT" | "DELETE", url: string
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
   return data;
+}
+
+// --- Tier list ---
+
+export type Tier = "s" | "a" | "b" | "c" | "f" | "never";
+
+export interface TierEntry {
+  appid: number;
+  tier: Tier;
+  placedAt: number;
+}
+
+export const TIERS: { id: Tier; label: string; color: string; ink: string }[] = [
+  { id: "s", label: "S", color: "#ff7f7f", ink: "#2a0d0d" },
+  { id: "a", label: "A", color: "#ffbf7f", ink: "#2a1a0a" },
+  { id: "b", label: "B", color: "#ffdf7f", ink: "#2a220a" },
+  { id: "c", label: "C", color: "#f4f47a", ink: "#26260a" },
+  { id: "f", label: "F", color: "#8fb8ff", ink: "#0b1a33" },
+  { id: "never", label: "Never again", color: "#4a505c", ink: "#f0f2f5" },
+];
+export const TIER_BY_ID = new Map(TIERS.map((t) => [t.id, t]));
+
+/** Puts a game in a tier, or takes it off the list with null. */
+export function saveTier(appid: number, tier: Tier | null): Promise<unknown> {
+  return tier ? sendJson("PUT", `/api/tiers/${appid}`, { tier }) : sendJson("DELETE", `/api/tiers/${appid}`);
 }

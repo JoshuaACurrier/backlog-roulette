@@ -2,7 +2,19 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openDb, replaceCollections, type Db } from "../src/db.js";
 import { storeOwnedGames } from "../src/sync/owned.js";
-import { activeMarks, buildPool, clearMark, getSettings, history, saveSettings, setOutcome, spin } from "../src/randomizer.js";
+import {
+  activeMarks,
+  buildPool,
+  clearMark,
+  getSettings,
+  history,
+  normalizeSeed,
+  saveSettings,
+  seededDraws,
+  setOutcome,
+  spin,
+} from "../src/randomizer.js";
+import { clearTier, listTiers, setTier, tierOf } from "../src/tiers.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 
@@ -97,11 +109,13 @@ test("spin: 1,000 spins never offer an excluded game, and reach every eligible o
   assert.deepEqual([...seen].sort((a, b) => a - b), [...eligible]);
 });
 
-test("spin: the reel ends on the pick, uses only pool games, and the pick is recorded", () => {
+test("spin: the reel has the pick near the end, uses only pool games, and the pick is recorded", () => {
   const db = fixture();
   const r = spin(db, STEAM_ID, { tags: [1667] }, NOW)!;
-  assert.equal(r.reel.length, 32);
-  assert.equal(r.reel.at(-1)!.appid, r.game.appid);
+  assert.equal(r.reel.length, 36);
+  assert.equal(r.pickIndex, 31);
+  assert.equal(r.reel[r.pickIndex].appid, r.game.appid);
+  assert.equal(r.seed, undefined);
   for (const g of r.reel) assert.ok([1, 5, 7].includes(g.appid));
   assert.equal(r.poolSize, 3);
   const [h] = history(db, STEAM_ID);
@@ -168,4 +182,86 @@ test("routes: settings, pool, spin, outcome, history and marks", async () => {
   const saved = (await call("PUT", "/api/randomizer/settings", { playtimeThresholdMinutes: 5 })).json();
   assert.equal(saved.playtimeThresholdMinutes, 5);
   assert.equal((await call("POST", "/api/spin", { collection: "no-such" })).statusCode, 409);
+});
+
+test("pool: exclude VR leaves out VR-only games and keeps VR-optional ones", () => {
+  const db = fixture();
+  const cats = db.prepare("UPDATE apps SET category_ids_json = ? WHERE appid = ?");
+  cats.run(JSON.stringify([2, 54]), 1); // VR only
+  cats.run(JSON.stringify([2, 53]), 4); // VR supported
+  assert.deepEqual(ids(db, { excludeVr: true }), [4, 5, 6, 7, 8, 12]);
+  assert.deepEqual(ids(db), [1, 4, 5, 6, 7, 8, 12]);
+});
+
+test("seed: same phrase and pool give the same game and reel; phrases spread over the pool", () => {
+  const db = fixture();
+  const a = spin(db, STEAM_ID, { seed: "Banana" }, NOW)!;
+  const b = spin(db, STEAM_ID, { seed: "  banana " }, NOW)!;
+  assert.equal(a.game.appid, b.game.appid);
+  assert.deepEqual(
+    a.reel.map((g) => g.appid),
+    b.reel.map((g) => g.appid),
+  );
+  assert.equal(a.seed!.phrase, "banana");
+  assert.match(a.seed!.digest, /^[0-9a-f]{8}$/);
+  assert.equal(ids(db)[a.seed!.roll - 1], a.game.appid, "roll is the pick's place in the pool");
+  assert.equal(history(db, STEAM_ID)[0].filters!.seed, "banana");
+
+  const counts = new Map<number, number>();
+  for (let i = 0; i < 700; i++) {
+    const g = spin(db, STEAM_ID, { seed: `word ${i}` }, NOW)!.game.appid;
+    counts.set(g, (counts.get(g) ?? 0) + 1);
+  }
+  assert.deepEqual([...counts.keys()].sort((x, y) => x - y), ids(db));
+  for (const n of counts.values()) assert.ok(n > 60 && n < 140, `uneven spread: ${[...counts]}`);
+
+  assert.equal(normalizeSeed("Ｂａｎａｎａ\t SPLIT"), "banana split");
+  const d = seededDraws("x");
+  for (let i = 0; i < 200; i++) assert.ok(d.next(3) < 3);
+});
+
+test("tiers: owned games only, moving bumps to newest, Never again leaves the pool", () => {
+  const db = fixture();
+  assert.equal(setTier(db, STEAM_ID, 9999, "s", NOW), false);
+  assert.ok(setTier(db, STEAM_ID, 1, "s", NOW));
+  assert.ok(setTier(db, STEAM_ID, 4, "s", NOW + 1));
+  assert.ok(setTier(db, STEAM_ID, 1, "s", NOW + 2), "same tier again keeps its place");
+  assert.deepEqual(listTiers(db, STEAM_ID).map((t) => [t.appid, t.tier, t.placedAt]), [
+    [4, "s", NOW + 1],
+    [1, "s", NOW],
+  ]);
+  assert.ok(setTier(db, STEAM_ID, 1, "never", NOW + 3));
+  assert.equal(tierOf(db, STEAM_ID, 1), "never");
+  assert.ok(!ids(db).includes(1));
+  assert.ok(ids(db).includes(4), "other tiers stay in the pool");
+  assert.ok(clearTier(db, STEAM_ID, 1));
+  assert.equal(tierOf(db, STEAM_ID, 1), null);
+  assert.ok(ids(db).includes(1));
+});
+
+test("routes: tiers, seeded spins and the VR flag", async () => {
+  const db = fixture();
+  const app = await buildApp(loadConfig({ STEAM_ID, DATA_DIR: "." }), db, { webRoot: "does-not-exist" });
+  const call = (method: "GET" | "POST" | "PUT" | "DELETE", url: string, payload?: object) =>
+    app.inject({ method, url, ...(payload ? { payload } : {}) });
+
+  db.prepare("UPDATE apps SET store_fetched_at = 1 WHERE appid = 5").run(); // no store fetch in tests
+  assert.equal((await call("PUT", "/api/tiers/5", { tier: "z" })).statusCode, 400);
+  assert.equal((await call("PUT", "/api/tiers/9999", { tier: "a" })).statusCode, 404);
+  assert.equal((await call("PUT", "/api/tiers/5", { tier: "a" })).statusCode, 200);
+  const t = (await call("GET", "/api/tiers")).json();
+  assert.deepEqual(t.tiers, ["s", "a", "b", "c", "f", "never"]);
+  assert.deepEqual(t.entries.map((e: { appid: number; tier: string }) => [e.appid, e.tier]), [[5, "a"]]);
+  assert.equal((await call("GET", "/api/games/5")).json().tier, "a");
+  assert.equal((await call("DELETE", "/api/tiers/5")).statusCode, 200);
+  assert.equal((await call("GET", "/api/games/5")).json().tier, null);
+
+  const one = (await call("POST", "/api/spin", { seed: "pizza" })).json();
+  const two = (await call("POST", "/api/spin", { seed: "PIZZA" })).json();
+  assert.equal(one.game.appid, two.game.appid);
+  assert.equal(one.seed.phrase, "pizza");
+
+  db.prepare("UPDATE apps SET category_ids_json = '[54]' WHERE appid IN (1, 4, 5, 6, 7, 8)").run();
+  assert.equal((await call("GET", "/api/pool?excludeVr=1")).json().count, 1);
+  assert.equal((await call("POST", "/api/spin", { excludeVr: true })).json().game.appid, 12);
 });

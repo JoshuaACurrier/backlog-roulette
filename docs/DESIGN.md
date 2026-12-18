@@ -42,15 +42,17 @@ Built in M3 (`server/src/randomizer.ts`). The server picks with `crypto.randomIn
 1. Owned games with playtime ≤ a threshold (default 0 minutes; adjustable, because a 2-minute launch isn't "played").
 2. Minus games in excluded collections. By default these are Hidden, plus manual collections whose name reads as finished or ruled out (*Completed*, *Done*, *Never*, *Abandoned*, *Dropped*…); see `defaultExcludedCollectionIds`. Editable in Settings.
 3. "Include hidden" toggle on the spin panel, off by default.
-4. Minus non-games (DLC, tools, soundtracks) and the app's own **Never** and **Not tonight** marks.
+4. Minus non-games (DLC, tools, soundtracks), the app's own **Never** and **Not tonight** marks, and games in the tier list's **Never again** tier.
 5. Optional filters:
    - **Tags:** any of / all of, listing only the tags present in the current pool, with counts. Store genres are folded into the matching tags.
    - **Collection:** pick only from one ("next games").
+   - **Exclude VR:** leaves out Steam category 54 (VR Only). Category 53 (VR Supported) means a headset is optional, so those stay; category 31 is the older catch-all and is ignored.
+   - **Seed word:** replaces chance with SHA-256 of the normalized phrase. Same phrase and same pool, same game.
    - Max time to beat, and minimum review score.
 
 ## Data model
 
-Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`), so a multi-user instance would be possible later, e.g. with Sign in through Steam. Today it's single-user (`STEAM_ID`).
+Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`, `tiers`), so a multi-user instance would be possible later, e.g. with Sign in through Steam. Today it's single-user (`STEAM_ID`).
 
 ## Auth
 

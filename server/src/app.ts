@@ -23,13 +23,14 @@ import {
   type Outcome,
   type SpinFilters,
 } from "./randomizer.js";
+import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -162,7 +163,8 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
         req.log.warn(`store page for ${appid} not fetched: ${(err as Error).message}`);
       }
     }
-    return gameDetail(db, config.steamId, appid, imageVersions);
+    const detail = gameDetail(db, config.steamId, appid, imageVersions);
+    return detail && { ...detail, tier: tierOf(db, config.steamId, appid) };
   });
 
   /**
@@ -209,9 +211,12 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       tags,
       tagMode: raw.tagMode === "all" ? "all" : "any",
       collection: typeof raw.collection === "string" && raw.collection ? raw.collection : undefined,
-      includeHidden: raw.includeHidden === true || raw.includeHidden === "1" || raw.includeHidden === "true",
+      includeHidden: flag(raw.includeHidden),
+      excludeVr: flag(raw.excludeVr),
+      seed: typeof raw.seed === "string" && raw.seed.trim() ? raw.seed.slice(0, 200) : undefined,
     };
   };
+  const flag = (v: unknown) => v === true || v === "1" || v === "true";
 
   const needSteamId = (reply: FastifyReply) => {
     if (!config.steamId) {
@@ -291,6 +296,30 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     const steamId = needSteamId(reply);
     if (!steamId) return;
     if (!clearMark(db, steamId, Number(req.params.appid))) return reply.code(404).send({ error: "No mark for that game" });
+    return { ok: true };
+  });
+
+  // --- Tier list ---
+
+  app.get("/api/tiers", async (_req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    return { tiers: TIERS, entries: listTiers(db, steamId) };
+  });
+
+  app.put<{ Params: { appid: string }; Body: { tier?: unknown } }>("/api/tiers/:appid", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const tier = req.body?.tier;
+    if (!isTier(tier)) return reply.code(400).send({ error: `tier must be one of ${TIERS.join(", ")}` });
+    if (!setTier(db, steamId, Number(req.params.appid), tier)) return reply.code(404).send({ error: "Not in the library" });
+    return { ok: true, tier };
+  });
+
+  app.delete<{ Params: { appid: string } }>("/api/tiers/:appid", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    clearTier(db, steamId, Number(req.params.appid));
     return { ok: true };
   });
 

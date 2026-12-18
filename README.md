@@ -2,7 +2,7 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: v0.4.** Spin your backlog: the randomizer picks an unplayed game that isn't in a "done" or "never" collection, with tag and collection filters, a reel, and a history. Browse the whole library as a grid or table with game pages and cached artwork. Next: achievements and polish; see [the roadmap](#roadmap).
+> **Status: v0.5.** Spin your backlog: the randomizer picks an unplayed game that isn't in a "done" or "never" collection, with tag and collection filters, an Exclude VR switch, an optional seed word, a reel, and a history. Rank what you've played on a drag-and-drop tier list. Browse the whole library as a grid or table with game pages and cached artwork. Next: achievements and polish; see [the roadmap](#roadmap).
 
 ## Features
 
@@ -97,6 +97,7 @@ npm run spike      # data check: run on the Steam PC, prints your collections an
 - [x] **M1** Library sync (owned games nightly, store data crawl with rate limiting), dynamic collection evaluation, nightly backups, alerts. *Checking dynamic counts against the Steam client is still open.*
 - [x] **M2** Library UI: grid and table, sort, filter, search, game page, on-disk artwork cache
 - [x] **M3** Randomizer: pool rules, tag picker, Include-hidden toggle, reel animation, reveal, history, settings
+- [x] **M3.5** Seed words for spins, Exclude VR, a reel that stops mid-strip, and the tier list (S, A, B, C, F, Never again)
 - [ ] **M4** Achievements, How Long To Beat (optional), polish
 
 Build and deploy plan: [docs/PLAN.md](docs/PLAN.md). Design notes: [docs/DESIGN.md](docs/DESIGN.md).

@@ -128,6 +128,17 @@ Checks:
 
 **Check:** with the default settings, the pool size matches a hand count. 1,000 spins never return an excluded game. "Not tonight" expires on time.
 
+## M3.5: seeds, VR and the tier list
+
+**Status:** built (v0.5.0, schema version 5). Requested after trying M3.
+
+- **Seed word.** An optional phrase on the spin panel. The server normalizes it (case, spacing, width) and draws from SHA-256 of the phrase, with rejection sampling so every game stays equally likely. The same phrase on the same pool picks the same game, and the reveal shows the hash prefix and the roll. Reroll goes back to chance and clears the phrase, since the same phrase would land on the same game.
+- **Exclude VR.** Leaves out Steam category 54 (VR Only); category 53 (VR Supported) games stay. The choice sticks in the browser.
+- **Reel.** The pick sits four cards from the end, and the reel stops at a random point inside it under a pointer line.
+- **Tier list** (`/tiers`, `GET /api/tiers`, `PUT|DELETE /api/tiers/:appid`). One tier per owned game: S, A, B, C, F or Never again. Each row shows its newest games, as many as fit on one line, then a "+N" tile that opens the whole tier with search and sort. A tray of unranked games (recently played first, or a library search) sits beside the board. Mouse and pen drag; a click or tap opens a picker, which is also the path on touch screens and keyboards. Never again games are left out of spins. The game page has the same tier buttons and a link to the board.
+
+**Check:** the same word gives the same game and reel across case and spacing; 700 different words reach every game in the pool roughly evenly; VR-only games leave the pool and VR-optional ones stay; a game moved to Never again leaves the pool and comes back when taken off.
+
 ## M4: achievements and polish
 
 - Achievements on the game page, fetched on demand and cached for a day.

@@ -13,7 +13,9 @@ import {
 } from "../api";
 import { Link, useQueryState } from "../router";
 
-const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0" };
+const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0" };
+/** "Exclude VR" sticks between visits: most nights there's no headset on. */
+const VR_KEY = "br.excludeVr";
 const CARD = 150;
 const GAP = 12;
 const STEP = CARD + GAP;
@@ -24,16 +26,18 @@ type Phase = "idle" | "spinning" | "revealed";
 const reducedMotion = () => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
 
 export function SpinPage() {
-  const [q, setQ] = useQueryState(DEFAULTS);
+  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0" });
   const filters: SpinFilters = useMemo(
     () => ({
       tags: q.tags ? q.tags.split(",").map(Number).filter(Boolean) : [],
       tagMode: q.mode === "all" ? "all" : "any",
       collection: q.col || undefined,
       includeHidden: q.hidden === "1",
+      excludeVr: q.vr === "1",
     }),
-    [q.tags, q.mode, q.col, q.hidden],
+    [q.tags, q.mode, q.col, q.hidden, q.vr],
   );
+  const [seed, setSeed] = useState("");
 
   const [pool, setPool] = useState<PoolInfo | null>(null);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
@@ -52,6 +56,7 @@ export function SpinPage() {
     ...(filters.tags?.length ? { tags: filters.tags.join(","), tagMode: filters.tagMode! } : {}),
     ...(filters.collection ? { collection: filters.collection } : {}),
     ...(filters.includeHidden ? { includeHidden: "1" } : {}),
+    ...(filters.excludeVr ? { excludeVr: "1" } : {}),
   }).toString();
   const refreshPool = () => getJson<PoolInfo>(`/api/pool?${poolQuery}`).then(setPool, (e: Error) => setError(e.message));
   useEffect(() => {
@@ -69,12 +74,12 @@ export function SpinPage() {
     .filter((t) => !selected.has(t.id) && (!tagSearch || t.name.toLowerCase().includes(tagSearch.toLowerCase())))
     .slice(0, tagSearch ? 60 : 24);
 
-  const doSpin = async () => {
+  const doSpin = async (phrase = seed) => {
     setError(null);
     setNotice(null);
     setDetail(null);
     try {
-      const r = await sendJson<SpinResult>("POST", "/api/spin", filters);
+      const r = await sendJson<SpinResult>("POST", "/api/spin", { ...filters, ...(phrase.trim() ? { seed: phrase } : {}) });
       getJson<GameDetail>(`/api/games/${r.game.appid}`).then(setDetail, () => {});
       setResult(r);
       setPhase(reducedMotion() ? "revealed" : "spinning");
@@ -98,7 +103,9 @@ export function SpinPage() {
       window.location.href = `steam://run/${game.appid}`;
       setNotice(`Launching ${game.name} in Steam. Have fun!`);
     } else if (outcome === "reroll") {
-      await doSpin();
+      // The same word would land on the same game, so a reroll is left to chance.
+      setSeed("");
+      await doSpin("");
     } else {
       setNotice(outcome === "never" ? `${game.name} won't be offered again.` : `${game.name} is out of the pool for a while.`);
       setPhase("idle");
@@ -125,6 +132,18 @@ export function SpinPage() {
           <label>
             <input type="checkbox" checked={filters.includeHidden} onChange={(e) => setQ({ hidden: e.target.checked ? "1" : "0" })} disabled={busy} />{" "}
             Include hidden
+          </label>
+          <label title="Leaves out games that need a headset. Games where VR is optional stay in.">
+            <input
+              type="checkbox"
+              checked={filters.excludeVr}
+              onChange={(e) => {
+                localStorage.setItem(VR_KEY, e.target.checked ? "1" : "0");
+                setQ({ vr: e.target.checked ? "1" : "0" });
+              }}
+              disabled={busy}
+            />{" "}
+            Exclude VR
           </label>
         </div>
 
@@ -157,7 +176,18 @@ export function SpinPage() {
         </div>
 
         <div className="spin-go">
-          <button className="spin" onClick={doSpin} disabled={busy || !pool?.count}>
+          <input
+            className="seed"
+            type="text"
+            placeholder="Pick a word (optional)"
+            value={seed}
+            maxLength={100}
+            onChange={(e) => setSeed(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && !busy && pool?.count && void doSpin()}
+            aria-label="Seed phrase"
+            disabled={busy}
+          />
+          <button className="spin" onClick={() => void doSpin()} disabled={busy || !pool?.count}>
             {busy ? "Spinning…" : "Spin"}
           </button>
           <span className="muted">
@@ -169,7 +199,7 @@ export function SpinPage() {
         {notice && <p className="good">{notice}</p>}
       </section>
 
-      {result && phase === "spinning" && <Reel reel={result.reel} onDone={() => setPhase("revealed")} />}
+      {result && phase === "spinning" && <Reel reel={result.reel} pickIndex={result.pickIndex} onDone={() => setPhase("revealed")} />}
       {result && phase === "revealed" && <Reveal result={result} detail={detail} onChoose={choose} />}
 
       <p className="muted spin-footer">
@@ -179,37 +209,46 @@ export function SpinPage() {
   );
 }
 
-function ReelCard({ game }: { game: SpinGame }) {
+function ReelCard({ game, won }: { game: SpinGame; won: boolean }) {
   const src = imageUrl(game.appid, "capsule", game.img.capsule);
   return (
-    <div className="reel-card" style={{ width: CARD }}>
+    <div className={`reel-card${won ? " won" : ""}`} style={{ width: CARD }}>
       {src ? <img src={src} alt="" /> : <div className="placeholder">{game.name}</div>}
     </div>
   );
 }
 
-/** A horizontal strip that decelerates onto the last card (the pick). */
-function Reel({ reel, onDone }: { reel: SpinGame[]; onDone: () => void }) {
+/**
+ * A horizontal strip that decelerates onto the pick. It stops at a random point inside the
+ * pick's card, with more cards after it, so the stop doesn't look staged.
+ */
+function Reel({ reel, pickIndex, onDone }: { reel: SpinGame[]; pickIndex: number; onDone: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
   const [offset, setOffset] = useState<number | null>(null);
   const [moving, setMoving] = useState(false);
+  const [landed, setLanded] = useState(false);
 
   useEffect(() => {
     frame.current?.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
     const width = frame.current?.clientWidth ?? 900;
     const center = width / 2 - CARD / 2;
+    // Where the pointer lands inside the pick's card: anywhere but its outer edges.
+    const jitter = (Math.random() * 2 - 1) * (CARD / 2 - 14);
     setMoving(false);
+    setLanded(false);
     setOffset(center);
     // Two frames so the start position paints before the transition begins.
     const a = requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         setMoving(true);
-        setOffset(center - (reel.length - 1) * STEP);
+        setOffset(center - pickIndex * STEP + jitter);
       }),
     );
-    const done = setTimeout(onDone, SPIN_MS + 450);
+    const land = setTimeout(() => setLanded(true), SPIN_MS);
+    const done = setTimeout(onDone, SPIN_MS + 700);
     return () => {
       cancelAnimationFrame(a);
+      clearTimeout(land);
       clearTimeout(done);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,7 +266,7 @@ function Reel({ reel, onDone }: { reel: SpinGame[]; onDone: () => void }) {
         }}
       >
         {reel.map((g, i) => (
-          <ReelCard key={i} game={g} />
+          <ReelCard key={i} game={g} won={landed && i === pickIndex} />
         ))}
       </div>
     </div>
@@ -281,7 +320,16 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
           </Link>
         </div>
         <p className="muted small">
-          Picked from {result.poolSize.toLocaleString()} {result.poolSize === 1 ? "game" : "games"}.
+          {result.seed ? (
+            <>
+              “{result.seed.phrase}” hashed to <code>{result.seed.digest}</code>, which rolled {result.seed.roll.toLocaleString()} of{" "}
+              {result.poolSize.toLocaleString()}. Same word, same pool, same game.
+            </>
+          ) : (
+            <>
+              Picked from {result.poolSize.toLocaleString()} {result.poolSize === 1 ? "game" : "games"}.
+            </>
+          )}
         </p>
       </div>
     </section>
