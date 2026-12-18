@@ -1,5 +1,6 @@
 import type { Db } from "./db.js";
-import { imageVersion } from "./images.js";
+import { sleep } from "./sync/store.js";
+import { achievementIconCandidates, imageVersion } from "./images.js";
 import {
   getAchievementSchema,
   getGlobalAchievementPercentages,
@@ -86,8 +87,8 @@ function view(appid: number, stored: Stored, fetchedAt: number, stale?: string):
   const items = stored.items.map(({ icon, iconGray, ...rest }, index) => ({
     ...rest,
     index,
-    iconV: icon ? imageVersion([icon]) : null,
-    iconGrayV: iconGray ? imageVersion([iconGray]) : null,
+    iconV: imageVersion(achievementIconCandidates(icon)),
+    iconGrayV: imageVersion(achievementIconCandidates(iconGray)),
   }));
   return {
     appid,
@@ -101,6 +102,16 @@ function view(appid: number, stored: Stored, fetchedAt: number, stale?: string):
 }
 
 export class AchievementsError extends Error {}
+
+/** The crawl gives up after this many games fail in a row (a private profile fails them all). */
+const CRAWL_MAX_FAILURES = 5;
+
+export interface CrawlResult {
+  /** Games played since the cutoff whose achievements were missing or older than their last play. */
+  due: number;
+  fetched: number;
+  failed: number;
+}
 
 export class AchievementStore {
   private inFlight = new Map<number, Promise<Achievements>>();
@@ -132,17 +143,55 @@ export class AchievementStore {
     return pending;
   }
 
-  private async refresh(appid: number, now: number): Promise<Achievements> {
+  /**
+   * For Wrapped: fetches achievements for every game played since `since` (seconds) that
+   * has none stored, or whose copy predates its last play. Newest plays first, one game at
+   * a time with a pause between. Throws after several failures in a row.
+   */
+  async crawlPlayed(since: number, opts: { signal?: AbortSignal; delayMs?: number; now?: () => number } = {}): Promise<CrawlResult> {
+    const due = this.db
+      .prepare(
+        `SELECT o.appid FROM owned_games o JOIN apps a ON a.appid = o.appid
+         LEFT JOIN achievements x ON x.steamid = o.steamid AND x.appid = o.appid
+         WHERE o.steamid = ? AND o.last_played >= ? AND (a.type IS NULL OR a.type IN ('game', 'mod'))
+           AND (x.fetched_at IS NULL OR x.fetched_at < o.last_played)
+         ORDER BY o.last_played DESC`,
+      )
+      .all(this.steamId, since) as { appid: number }[];
+    const result: CrawlResult = { due: due.length, fetched: 0, failed: 0 };
+    let streak = 0;
+    for (const [i, { appid }] of due.entries()) {
+      if (opts.signal?.aborted) throw opts.signal.reason;
+      if (i > 0) await sleep(opts.delayMs ?? 1500, opts.signal);
+      try {
+        await this.refresh(appid, opts.now?.() ?? nowSeconds(), opts.signal, true);
+        result.fetched++;
+        streak = 0;
+      } catch (err) {
+        if (opts.signal?.aborted) throw err;
+        result.failed++;
+        if (++streak >= CRAWL_MAX_FAILURES) {
+          throw new Error(`achievements: ${streak} games failed in a row (${err instanceof Error ? err.message : String(err)})`);
+        }
+      }
+    }
+    return result;
+  }
+
+  /** `strict`: throw on failure even when an older copy exists (the crawl counts it as failed). */
+  private async refresh(appid: number, now: number, signal?: AbortSignal, strict = false): Promise<Achievements> {
     let stored: Stored;
     try {
-      const player = await getPlayerAchievements(this.apiKey, this.steamId, appid);
+      const player = await getPlayerAchievements(this.apiKey, this.steamId, appid, signal);
       // Icons, hidden flags and rarity are extras: the list still works without them.
       const [schema, global] = player?.length
-        ? await Promise.all([getAchievementSchema(this.apiKey, appid).catch(() => []), getGlobalAchievementPercentages(appid).catch(() => new Map())])
+        ? await Promise.all([getAchievementSchema(this.apiKey, appid, signal).catch(() => []), getGlobalAchievementPercentages(appid, signal).catch(() => new Map())])
         : [[], new Map<string, number>()];
       stored = combineAchievements(player, schema, global);
     } catch (err) {
+      if (signal?.aborted) throw err;
       const message = err instanceof SteamApiError ? err.message : "Steam couldn't be reached";
+      if (strict) throw new AchievementsError(message);
       const row = this.row(appid);
       if (row) return view(appid, JSON.parse(row.data_json) as Stored, row.fetched_at, message);
       throw new AchievementsError(message);

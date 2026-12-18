@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { openDb, replaceCollections, type Db } from "../src/db.js";
 import { storeOwnedGames } from "../src/sync/owned.js";
-import { ImageCache, imageCandidates, imageVersions, prefillCapsules } from "../src/images.js";
+import { achievementIconCandidates, ImageCache, imageCandidates, imageVersions, prefillCapsules } from "../src/images.js";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { htmlToText } from "../src/library.js";
@@ -212,4 +212,26 @@ test("routes: library listing, game page, and images with cache headers", async 
 test("store HTML becomes plain text", () => {
   assert.equal(htmlToText('<h2>Title</h2><ul><li>One</li><li>Two &quot;2&quot;</li></ul><img src="x">'), 'Title\n• One\n• Two "2"');
   assert.equal(htmlToText("a".repeat(10), 5), "aaaaa…");
+});
+
+test("achievement icons: the old community path first, then community_assets, which newer apps use", async () => {
+  const old = "https://steamcdn-a.akamaihd.net/steamcommunity/public/images/apps/77/abc123.jpg";
+  assert.deepEqual(achievementIconCandidates(old), [old, "https://shared.fastly.steamstatic.com/community_assets/images/apps/77/abc123.jpg"]);
+  assert.deepEqual(achievementIconCandidates("https://elsewhere.steamstatic.com/x.jpg"), ["https://elsewhere.steamstatic.com/x.jpg"]);
+  assert.deepEqual(achievementIconCandidates(null), []);
+
+  const db = libraryDb(1);
+  const items = [{ icon: old, iconGray: null }];
+  db.prepare("INSERT INTO achievements (steamid, appid, fetched_at, data_json) VALUES (?, 1, 0, ?)").run(STEAM_ID, JSON.stringify({ has: true, items }));
+  const urls: string[] = [];
+  mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    urls.push(url);
+    if (url.includes("akamaihd")) return new Response("no", { status: 404 });
+    return new Response(Buffer.alloc(500, 7), { status: 200, headers: { "content-type": "image/jpeg" } });
+  });
+  const cache = new ImageCache(db, tempDir(), 10_000_000);
+  assert.ok(await cache.get(1, "ach", 0));
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /community_assets/);
 });

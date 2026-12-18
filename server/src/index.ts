@@ -5,6 +5,7 @@ import { buildApp } from "./app.js";
 import { makeNotifier } from "./notify.js";
 import { JobRunner, Scheduler } from "./sync/scheduler.js";
 import { ImageCache } from "./images.js";
+import { AchievementStore } from "./achievements.js";
 
 const config = loadConfig();
 const db = openDb(path.join(config.dataDir, "backlog.db"));
@@ -13,8 +14,9 @@ const db = openDb(path.join(config.dataDir, "backlog.db"));
 let log: (level: "info" | "warn", msg: string) => void = (level, msg) => console[level](msg);
 const jobs = new JobRunner(db, makeNotifier(config.notifyUrl, (m) => log("warn", m)), (l, m) => log(l, m));
 const images = new ImageCache(db, config.imageCacheDir, config.imageCacheMaxBytes);
-const scheduler = new Scheduler(db, config, jobs, {}, images);
-const app = await buildApp(config, db, { logger: true, sync: scheduler, images });
+const achievements = config.steamApiKey && config.steamId ? new AchievementStore(db, config.steamApiKey, config.steamId) : undefined;
+const scheduler = new Scheduler(db, config, jobs, {}, images, achievements);
+const app = await buildApp(config, db, { logger: true, sync: scheduler, images, achievements });
 log = (level, msg) => app.log[level](msg);
 
 if (!config.steamApiKey || !config.steamId) {

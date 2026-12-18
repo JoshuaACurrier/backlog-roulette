@@ -59,6 +59,17 @@ interface AppImageData {
  * The CDN URLs to try for one image, best first. Newer apps keep artwork under hashed
  * paths given in GetItems `assets`; apps without store data get the plain legacy paths.
  */
+/**
+ * An achievement icon's URLs, best first. The schema gives the old community-images path;
+ * newer apps keep their icons only under shared.fastly's community_assets, so that path is
+ * tried next. (A new candidate list changes the cache version, so stored misses are retried.)
+ */
+export function achievementIconCandidates(url: string | null | undefined): string[] {
+  if (!url) return [];
+  const m = /\/steamcommunity\/public\/images\/apps\/(\d+)\/([^/?#]+)$/.exec(url);
+  return m ? [url, `https://shared.fastly.steamstatic.com/community_assets/images/apps/${m[1]}/${m[2]}`] : [url];
+}
+
 export function imageCandidates(appid: number, kind: ImageKind, data: AppImageData | undefined, index = 0): string[] {
   if (isScreenshotKind(kind)) {
     const shots = data?.store_json
@@ -69,8 +80,7 @@ export function imageCandidates(appid: number, kind: ImageKind, data: AppImageDa
   }
   if (isAchievementKind(kind)) {
     const item = data?.ach_json ? (JSON.parse(data.ach_json) as { items: { icon: string | null; iconGray: string | null }[] }).items[index] : undefined;
-    const url = kind === "ach" ? item?.icon : item?.iconGray;
-    return url ? [url] : [];
+    return achievementIconCandidates(kind === "ach" ? item?.icon : item?.iconGray);
   }
   const assets = data?.items_json ? (JSON.parse(data.items_json) as StoreItem).assets : undefined;
   return assetCandidates(appid, kind, assets);

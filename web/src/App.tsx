@@ -6,6 +6,7 @@ import { SpinPage } from "./pages/Spin";
 import { StatsPage } from "./pages/Stats";
 import { StatusPage } from "./pages/Status";
 import { TiersPage } from "./pages/Tiers";
+import { WrappedPage } from "./pages/Wrapped";
 import { Link, useLocation } from "./router";
 
 export function App() {
@@ -18,6 +19,8 @@ export function App() {
     <SpinPage />
   ) : path === "/tiers" ? (
     <TiersPage />
+  ) : path === "/wrapped" ? (
+    <WrappedPage />
   ) : path === "/stats" ? (
     <StatsPage />
   ) : path === "/history" ? (
@@ -48,6 +51,7 @@ export function App() {
         {tab("/library", "Library", inLibrary)}
         {tab("/tiers", "Tier list", path === "/tiers")}
         {tab("/stats", "Stats", path === "/stats")}
+        {tab("/wrapped", "Wrapped", path === "/wrapped")}
         {tab("/history", "History", path === "/history")}
         {tab("/settings", "Settings", path === "/settings")}
         {tab("/status", "Status", path === "/status")}

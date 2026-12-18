@@ -28,7 +28,7 @@ const TEXT = "#eef0f4";
 const MUTED = "#8b93a1";
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-function loadImage(src: string): Promise<HTMLImageElement | null> {
+export function loadImage(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => resolve(img);
@@ -38,20 +38,20 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 }
 
 /** Draws img to fill the box, cropping the overflow (like object-fit: cover). */
-function cover(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
+export function cover(g: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number) {
   const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
   const sw = w / scale;
   const sh = h / scale;
   g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, x, y, w, h);
 }
 
-function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+export function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath();
   g.roundRect(x, y, w, h, r);
 }
 
 /** Wraps text to lines no wider than width (by words; long words are left whole). */
-function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[] {
+export function wrap(g: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
   let line = "";
   for (const word of text.split(/\s+/)) {

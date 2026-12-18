@@ -190,6 +190,17 @@ Checks:
 
 **Check after deploy:** health shows 0.9.0; `/api/stats` returns totals matching the library (1,698 owned) and a `backlogTrend` with the days recorded so far; `/api/pool?shot=1` returns about 150 games.
 
+## v1.0: Wrapped
+
+**Status:** built (v1.0.0, no schema change). The last release requested after v0.6.
+
+- **Wrapped** (`/wrapped`, `GET /api/wrapped`): see DESIGN.md.
+- **New background job, `achievements`:** runs after store-items in every sync. The first run after the upgrade fetches achievements for every game played since 1 January 2025: three Steam requests per game, 1.5 s apart, a few minutes in all. After that it only refetches games played since their last fetch.
+- The share buttons (download, copy, share) are one component, used by the tier list image and Wrapped.
+- **Fix:** achievement icons for newer games. Their schema still points at the old community-images path, which now returns 404; the icon is fetched from `shared.fastly.steamstatic.com/community_assets/...` instead. Icons already stored as missing are retried, because the candidate list (and with it the cache version) changed.
+
+**Check after deploy:** health shows 1.0.0; the `achievements` job finishes with `failed` near 0 and no `last_error`; the `achievements` table grows to about the number of games played since 2025; logs show no key. Josh opens Wrapped for 2026 and December 2026.
+
 ## Environment variables added by this plan
 
 | Variable | Default | Purpose |

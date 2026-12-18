@@ -9,7 +9,7 @@ import type { Tier } from "./tiers.js";
  * spin grows with that score, within limits, so the wheel leans rather than decides.
  */
 
-const TIER_SCORE: Record<Tier, number> = { s: 3, a: 2, b: 0.5, c: -0.5, f: -2, never: -3 };
+export const TIER_SCORE: Record<Tier, number> = { s: 3, a: 2, b: 0.5, c: -0.5, f: -2, never: -3 };
 /** Steam lists tags by votes; past the first ten they say little about a game. */
 const TOP_TAGS = 10;
 /** Pretend every tag also appears on this many average games: one S game proves little. */

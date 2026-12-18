@@ -70,6 +70,21 @@ The pick is always the first draw (random or seeded), so the style changes what'
 
 `web/src/quickRank.ts`. The ranked list is S to F, each in its own order, Never again left out. A new game is placed by binary search: each answer halves the range, so n ranked games take at most ⌈log₂(n + 1)⌉ questions. If the spot is inside a tier, that's its tier; if it sits between two tiers (or past either end), the last question offers the tiers from the one above to the one below. The game goes before the next ranked game when that one shares the tier, else at the tier's end. Never again stays a deliberate button.
 
+## Wrapped
+
+`GET /api/wrapped?period=2026|2026-12` (`server/src/wrapped.ts`), with the periods worth offering: this year and last, and every month since the first recorded activity. Periods use the server's local time. Steam keeps no history, so each part is honest about its source:
+
+- **Played:** games whose last play falls in the period, plus any in `play_log` for it, ordered by lifetime hours. For a past year this misses games played then and again since.
+- **Hours, days, streak, busiest day:** `play_log` only; `since` is set when logging started after the period did.
+- **Oldest:** the earliest release among the games played.
+- **Achievements:** unlock times inside the period across every stored list; the rarest three with a known global percentage; games completed when every achievement is unlocked and the last one falls in the period. `coverage` says how many of the played games have achievements stored. The `achievements` job keeps them current: after the store-items crawl it fetches every game played since 1 January last year that has no stored list or one older than its last play, newest first, 1.5 s apart, stopping after five failures in a row.
+- **Tiers:** games whose tier changed in the period (`placed_at`), the S ones by lifetime hours, and the genre with the highest average tier score over every ranked game (at least three).
+- **Spins:** picks in the period, Play answers and how many gained 30 minutes since, brackets, rerolls, Never.
+- **Backlog:** the first and last `daily_stats` rows in the period (needs two).
+- **Player type:** lifetime: the genre with the largest share of hours, and the one most over-represented in the unplayed pile.
+
+The page builds a card for each part that has something to show; the summary card draws a 1080×1350 PNG (`web/src/wrappedImage.ts`).
+
 ## Stats
 
 `GET /api/stats` (`server/src/report.ts`) builds the whole page in one pass (about 40 ms on a 1,700-game library):

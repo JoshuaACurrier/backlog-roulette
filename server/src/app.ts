@@ -32,6 +32,7 @@ import {
 } from "./randomizer.js";
 import { snapshotSummary } from "./stats.js";
 import { statsReport } from "./report.js";
+import { parsePeriod, wrapped, wrappedPeriods } from "./wrapped.js";
 import { MIN_RANKED, rankedCount, TasteError } from "./taste.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { AchievementsError, AchievementStore } from "./achievements.js";
@@ -41,7 +42,7 @@ import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "0.9.0";
+const VERSION = "1.0.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -58,6 +59,8 @@ export interface AppOptions {
   sync?: SyncControl;
   /** Artwork cache; defaults to one under config.imageCacheDir. */
   images?: ImageCache;
+  /** Shared with the scheduler's crawl; defaults to a new one when the Steam key is set. */
+  achievements?: AchievementStore;
 }
 
 export interface SyncControl {
@@ -302,6 +305,15 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     return statsReport(db, steamId);
   });
 
+  /** Wrapped: ?period=YYYY or YYYY-MM (default: this year), plus the periods worth offering. */
+  app.get<{ Querystring: { period?: string } }>("/api/wrapped", async (req, reply) => {
+    const steamId = needSteamId(reply);
+    if (!steamId) return;
+    const period = parsePeriod(req.query.period);
+    if (!period) return reply.code(400).send({ error: "period must be a year (2026) or a month (2026-12), not in the future" });
+    return { periods: wrappedPeriods(db, steamId), wrapped: wrapped(db, steamId, period) };
+  });
+
   /** Bracket night: games for a bracket now; the winner is recorded as a pick when it's decided. */
   app.post<{ Body: Record<string, unknown> }>("/api/bracket", async (req, reply) => {
     const steamId = needSteamId(reply);
@@ -392,7 +404,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
 
   // --- Achievements ---
 
-  const achievements = config.steamApiKey && config.steamId ? new AchievementStore(db, config.steamApiKey, config.steamId) : null;
+  const achievements = opts.achievements ?? (config.steamApiKey && config.steamId ? new AchievementStore(db, config.steamApiKey, config.steamId) : null);
 
   app.get<{ Params: { appid: string } }>("/api/games/:appid/achievements", async (req, reply) => {
     if (!achievements) return reply.code(503).send({ error: "Set STEAM_API_KEY and STEAM_ID on the server" });

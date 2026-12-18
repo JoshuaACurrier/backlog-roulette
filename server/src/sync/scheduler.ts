@@ -6,8 +6,14 @@ import { syncOwnedGames } from "./owned.js";
 import { recordSnapshot } from "../stats.js";
 import { crawlAppDetails, crawlStoreItems, refreshTagNames, sleep, type CrawlOptions } from "./store.js";
 import { prefillCapsules, type ImageCache } from "../images.js";
+import type { AchievementStore } from "../achievements.js";
 
-export type JobName = "owned" | "tags" | "store-items" | "images" | "store-details" | "backup";
+export type JobName = "owned" | "tags" | "store-items" | "achievements" | "images" | "store-details" | "backup";
+
+/** Wrapped covers this year and last, so achievements are kept current for games played since 1 January last year. */
+export function achievementsSince(now = new Date()): number {
+  return Math.floor(new Date(now.getFullYear() - 1, 0, 1).getTime() / 1000);
+}
 
 export interface JobState {
   name: string;
@@ -115,6 +121,7 @@ export class Scheduler {
     private readonly jobs: JobRunner,
     private readonly crawl: Omit<CrawlOptions, "signal"> = {},
     private readonly images?: ImageCache,
+    private readonly achievements?: AchievementStore,
   ) {}
 
   get running(): boolean {
@@ -180,6 +187,10 @@ export class Scheduler {
     }
     await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
     await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);
+    if (this.achievements) {
+      const store = this.achievements;
+      await this.jobs.run("achievements", () => store.crawlPlayed(achievementsSince(), { signal }), signal);
+    }
     if (this.images && this.config.imagePrefill && steamId) {
       const images = this.images;
       await this.jobs.run("images", () => prefillCapsules(images, this.db, steamId, { signal, delayMs: 100, sleep }), signal);

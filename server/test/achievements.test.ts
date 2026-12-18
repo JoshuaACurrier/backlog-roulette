@@ -163,3 +163,38 @@ test("routes: achievements need a key, and answer 502 when Steam fails with noth
   assert.equal(bad.statusCode, 502);
   assert.ok(!bad.body.includes(KEY));
 });
+
+test("crawl: fetches games played since the cutoff, again only after they're played again", async () => {
+  const d = db();
+  storeOwnedGames(d, STEAM_ID, [10, 20, 30].map((appid) => ({ appid, name: `Game ${appid}`, playtime_forever: 60 })));
+  const played = d.prepare("UPDATE owned_games SET last_played = ? WHERE appid = ?");
+  played.run(NOW - 10 * DAY, 10);
+  played.run(NOW - 20 * DAY, 20);
+  played.run(NOW - 400 * DAY, 30); // before the cutoff
+  const fetch = mockSteam();
+  const store = new AchievementStore(d, KEY, STEAM_ID);
+  const since = NOW - 365 * DAY;
+  assert.deepEqual(await store.crawlPlayed(since, { delayMs: 0, now: () => NOW }), { due: 2, fetched: 2, failed: 0 });
+  const calls = fetch.mock.callCount();
+  assert.deepEqual(await store.crawlPlayed(since, { delayMs: 0, now: () => NOW }), { due: 0, fetched: 0, failed: 0 });
+  assert.equal(fetch.mock.callCount(), calls, "nothing to do");
+  played.run(NOW + DAY, 10);
+  assert.deepEqual(await store.crawlPlayed(since, { delayMs: 0, now: () => NOW + 2 * DAY }), { due: 1, fetched: 1, failed: 0 });
+});
+
+test("crawl: failures are counted, and a run of them stops the crawl with a clean message", async () => {
+  const d = db();
+  storeOwnedGames(d, STEAM_ID, [1, 2, 3, 4, 5, 6, 7].map((appid) => ({ appid, name: `Game ${appid}`, playtime_forever: 60 })));
+  d.prepare("UPDATE owned_games SET last_played = ?").run(NOW - DAY);
+  mockSteam({ private: true });
+  const store = new AchievementStore(d, KEY, STEAM_ID);
+  await assert.rejects(store.crawlPlayed(NOW - 365 * DAY, { delayMs: 0, now: () => NOW }), (err: Error) => {
+    assert.match(err.message, /5 games failed in a row/);
+    assert.ok(!err.message.includes(KEY), "no key in the message");
+    return true;
+  });
+
+  d.prepare("UPDATE owned_games SET last_played = NULL WHERE appid > 2").run();
+  const r = await store.crawlPlayed(NOW - 365 * DAY, { delayMs: 0, now: () => NOW });
+  assert.deepEqual(r, { due: 2, fetched: 0, failed: 2 });
+});
