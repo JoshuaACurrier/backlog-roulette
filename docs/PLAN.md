@@ -211,3 +211,10 @@ Checks:
 | `BACKUP_DIR` | `/data/backups` | Where nightly snapshots go |
 | `BACKUP_KEEP` | `7` | Snapshots to keep |
 | `NOTIFY_URL` | (empty) | Optional URL that failure alerts are POSTed to as plain text |
+
+## v1.1: D tier
+
+**Status:** built (v1.1.0, no schema change; tiers are stored as text, so existing rankings are untouched).
+
+- The tier list gains D between C and F: tier rows, game pages, quick rank, the share image, Wrapped and the Stats tier mix (a sixth step on the blue scale).
+- D scores −1.25 for "lean on my tier list", between C (−0.5) and F (−2). Tag affinities shift slightly only as games are moved into D.

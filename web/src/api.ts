@@ -233,7 +233,7 @@ export async function sendJson<T>(method: "POST" | "PUT" | "DELETE", url: string
 
 // --- Tier list ---
 
-export type Tier = "s" | "a" | "b" | "c" | "f" | "never";
+export type Tier = "s" | "a" | "b" | "c" | "d" | "f" | "never";
 
 export interface TierEntry {
   appid: number;
@@ -247,6 +247,7 @@ export const TIERS: { id: Tier; label: string; color: string; ink: string }[] = 
   { id: "a", label: "A", color: "#ffbf7f", ink: "#2a1a0a" },
   { id: "b", label: "B", color: "#ffdf7f", ink: "#2a220a" },
   { id: "c", label: "C", color: "#f4f47a", ink: "#26260a" },
+  { id: "d", label: "D", color: "#bfff7f", ink: "#16260a" },
   { id: "f", label: "F", color: "#8fb8ff", ink: "#0b1a33" },
   { id: "never", label: "Never again", color: "#4a505c", ink: "#f0f2f5" },
 ];

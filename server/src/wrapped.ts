@@ -246,7 +246,7 @@ export function wrapped(db: Db, steamId: string, period: Period, now = Math.floo
 
   // Tiers that changed in the period; the favourite genre is over every ranked game.
   const tierRows = db.prepare("SELECT appid, tier, placed_at FROM tiers WHERE steamid = ?").all(steamId) as { appid: number; tier: Tier; placed_at: number }[];
-  const counts: Record<Tier, number> = { s: 0, a: 0, b: 0, c: 0, f: 0, never: 0 };
+  const counts: Record<Tier, number> = { s: 0, a: 0, b: 0, c: 0, d: 0, f: 0, never: 0 };
   const placedS: { appid: number; at: number }[] = [];
   for (const t of tierRows) {
     if (t.placed_at < start || t.placed_at >= end) continue;

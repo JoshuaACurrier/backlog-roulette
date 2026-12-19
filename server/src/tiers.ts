@@ -2,7 +2,7 @@ import type { Db } from "./db.js";
 
 /** The tier list: every owned game can sit in one tier, or none. */
 
-export const TIERS = ["s", "a", "b", "c", "f", "never"] as const;
+export const TIERS = ["s", "a", "b", "c", "d", "f", "never"] as const;
 export type Tier = (typeof TIERS)[number];
 
 export const isTier = (x: unknown): x is Tier => typeof x === "string" && (TIERS as readonly string[]).includes(x);

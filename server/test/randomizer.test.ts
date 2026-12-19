@@ -239,6 +239,9 @@ test("tiers: owned games only, moving bumps to newest, Never again leaves the po
   assert.equal(tierOf(db, STEAM_ID, 1), "never");
   assert.ok(!ids(db).includes(1));
   assert.ok(ids(db).includes(4), "other tiers stay in the pool");
+  assert.ok(setTier(db, STEAM_ID, 4, "d", NOW + 4));
+  assert.equal(tierOf(db, STEAM_ID, 4), "d");
+  assert.ok(ids(db).includes(4), "D games stay in the pool");
   assert.ok(clearTier(db, STEAM_ID, 1));
   assert.equal(tierOf(db, STEAM_ID, 1), null);
   assert.ok(ids(db).includes(1));
@@ -255,7 +258,7 @@ test("routes: tiers, seeded spins and the VR flag", async () => {
   assert.equal((await call("PUT", "/api/tiers/9999", { tier: "a" })).statusCode, 404);
   assert.equal((await call("PUT", "/api/tiers/5", { tier: "a" })).statusCode, 200);
   const t = (await call("GET", "/api/tiers")).json();
-  assert.deepEqual(t.tiers, ["s", "a", "b", "c", "f", "never"]);
+  assert.deepEqual(t.tiers, ["s", "a", "b", "c", "d", "f", "never"]);
   assert.deepEqual(t.entries.map((e: { appid: number; tier: string }) => [e.appid, e.tier]), [[5, "a"]]);
   assert.equal((await call("GET", "/api/games/5")).json().tier, "a");
   assert.equal((await call("DELETE", "/api/tiers/5")).statusCode, 200);

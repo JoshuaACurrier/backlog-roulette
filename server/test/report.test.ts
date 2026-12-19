@@ -90,7 +90,7 @@ test("stats: spin follow-through and tier mix by genre", () => {
   const r = statsReport(db, STEAM_ID, NOW);
   assert.deepEqual(r.followThrough.outcomes, { play: 2, reroll: 0, not_tonight: 0, never: 0, none: 1 });
   assert.equal(r.followThrough.playedSince, a.game.appid === b.game.appid ? 2 : 1);
-  assert.deepEqual(r.tierByGenre, [{ genre: "RPG", counts: { s: 2, a: 1, b: 0, c: 0, f: 1 }, total: 4 }], "Puzzle has under 3 ranked");
+  assert.deepEqual(r.tierByGenre, [{ genre: "RPG", counts: { s: 2, a: 1, b: 0, c: 0, d: 0, f: 1 }, total: 4 }], "Puzzle has under 3 ranked");
 });
 
 test("routes: /api/stats", async () => {

@@ -4,7 +4,7 @@ import { Link, useQueryState } from "../router";
 import { ShareActions, usePng } from "../share";
 import { renderWrappedImage } from "../wrappedImage";
 
-type Tier = "s" | "a" | "b" | "c" | "f" | "never";
+type Tier = "s" | "a" | "b" | "c" | "d" | "f" | "never";
 
 interface GameRef {
   appid: number;

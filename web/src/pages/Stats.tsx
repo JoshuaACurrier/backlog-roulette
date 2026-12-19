@@ -15,7 +15,7 @@ interface StatsReport {
   backlogTrend: { day: string; backlog: number; unplayed: number }[];
   minutesByMonth: { month: string; minutes: number }[];
   followThrough: { outcomes: Record<Outcome, number>; picks: number; playPicks: number; playedSince: number; minutes: number };
-  tierByGenre: { genre: string; counts: { s: number; a: number; b: number; c: number; f: number }; total: number }[];
+  tierByGenre: { genre: string; counts: { s: number; a: number; b: number; c: number; d: number; f: number }; total: number }[];
   snapshots: { days: number; since: string | null; playLogDays: number };
 }
 
@@ -40,7 +40,8 @@ const TIERS: Series[] = [
   { name: "A", color: "var(--viz-ord-2)" },
   { name: "B", color: "var(--viz-ord-3)" },
   { name: "C", color: "var(--viz-ord-4)" },
-  { name: "F", color: "var(--viz-ord-5)" },
+  { name: "D", color: "var(--viz-ord-5)" },
+  { name: "F", color: "var(--viz-ord-6)" },
 ];
 
 export function StatsPage() {
@@ -261,7 +262,7 @@ function TierByGenre({ report }: { report: StatsReport }) {
       legend={rows.length ? TIERS : undefined}
       table={
         rows.length
-          ? { columns: ["Genre", "S", "A", "B", "C", "F", "Ranked"], rows: rows.map((r) => [r.genre, r.counts.s, r.counts.a, r.counts.b, r.counts.c, r.counts.f, r.total]) }
+          ? { columns: ["Genre", "S", "A", "B", "C", "D", "F", "Ranked"], rows: rows.map((r) => [r.genre, r.counts.s, r.counts.a, r.counts.b, r.counts.c, r.counts.d, r.counts.f, r.total]) }
           : undefined
       }
     >
@@ -270,7 +271,7 @@ function TierByGenre({ report }: { report: StatsReport }) {
           Rank a few games on the <Link to="/tiers">tier list</Link> to see this.
         </p>
       ) : (
-        <ShareRows rows={rows.map((r) => ({ label: r.genre, parts: [r.counts.s, r.counts.a, r.counts.b, r.counts.c, r.counts.f] }))} series={TIERS} />
+        <ShareRows rows={rows.map((r) => ({ label: r.genre, parts: [r.counts.s, r.counts.a, r.counts.b, r.counts.c, r.counts.d, r.counts.f] }))} series={TIERS} />
       )}
     </ChartCard>
   );

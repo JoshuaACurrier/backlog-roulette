@@ -1797,11 +1797,12 @@ a.button.disabled {
   --viz-4: #d28e05;
   --viz-5: #e24d8b;
   --viz-muted: #4a5260;
-  --viz-ord-1: #9dc8f7;
-  --viz-ord-2: #6aabf1;
-  --viz-ord-3: #338ced;
-  --viz-ord-4: #2370cd;
-  --viz-ord-5: #1757ac;
+  --viz-ord-1: #c4ddfa;
+  --viz-ord-2: #9dc8f7;
+  --viz-ord-3: #6aabf1;
+  --viz-ord-4: #338ced;
+  --viz-ord-5: #2370cd;
+  --viz-ord-6: #1757ac;
 }
 .stats-page {
   display: grid;

@@ -143,7 +143,7 @@ export function statsReport(db: Db, steamId: string, now = Math.floor(Date.now()
   for (const t of tiers) {
     const r = byId.get(t.appid);
     if (!r || r.genre === "Untagged" || r.genre === "Other") continue;
-    const e = tierGenres.get(r.genre) ?? { genre: r.genre, counts: { s: 0, a: 0, b: 0, c: 0, f: 0 }, total: 0 };
+    const e = tierGenres.get(r.genre) ?? { genre: r.genre, counts: { s: 0, a: 0, b: 0, c: 0, d: 0, f: 0 }, total: 0 };
     e.counts[t.tier as Exclude<Tier, "never">]++;
     e.total++;
     tierGenres.set(r.genre, e);

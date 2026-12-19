@@ -60,7 +60,7 @@ The pick is always the first draw (random or seeded), so the style changes what'
 
 ## Taste
 
-`server/src/taste.ts`. Tier scores: S 3, A 2, B 0.5, C −0.5, F −2, Never again −3. A tag's affinity is the sum, over ranked games carrying it among their top 10 tags, of (tier score − the average tier score), divided by (games carrying it + 3), so a tag on one S game proves little. A backlog game's score is the sum of its top 10 tags' affinities. Scores are standardized across the pool and a game's weight is e^(0.7·z), kept between 0.2 and 5 and then scaled to average 1. The weighted pick uses one uniform integer draw over the weights × 1000, so seeds still work (a seeded taste spin differs from a seeded plain one). It needs 10 ranked games. Brackets use the same weights, drawing without replacement.
+`server/src/taste.ts`. Tier scores: S 3, A 2, B 0.5, C −0.5, D −1.25, F −2, Never again −3. A tag's affinity is the sum, over ranked games carrying it among their top 10 tags, of (tier score − the average tier score), divided by (games carrying it + 3), so a tag on one S game proves little. A backlog game's score is the sum of its top 10 tags' affinities. Scores are standardized across the pool and a game's weight is e^(0.7·z), kept between 0.2 and 5 and then scaled to average 1. The weighted pick uses one uniform integer draw over the weights × 1000, so seeds still work (a seeded taste spin differs from a seeded plain one). It needs 10 ranked games. Brackets use the same weights, drawing without replacement.
 
 ## Bracket night
 

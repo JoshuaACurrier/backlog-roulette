@@ -119,7 +119,7 @@ test("wrapped: a year", () => {
   assert.deepEqual(w.achievements.coverage, { have: 3, of: 4 }, "game 4 not fetched yet");
 
   assert.equal(w.tiers.placed, 4);
-  assert.deepEqual(w.tiers.counts, { s: 2, a: 1, b: 0, c: 0, f: 1, never: 0 });
+  assert.deepEqual(w.tiers.counts, { s: 2, a: 1, b: 0, c: 0, d: 0, f: 1, never: 0 });
   assert.deepEqual(w.tiers.top.map((g) => g.appid), [1, 2]);
   assert.equal(w.tiers.favoriteGenre?.genre, "Roguelike");
 
