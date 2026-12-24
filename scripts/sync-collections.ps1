@@ -73,8 +73,9 @@ if ($Install) {
   # Only the current user may read the saved token.
   icacls $configFile /inheritance:r /grant:r "$($env:USERNAME):(R,W)" | Out-Null
 
-  $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-    -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+  # conhost --headless: -WindowStyle Hidden alone still flashes a Windows Terminal window.
+  $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\conhost.exe" `
+    -Argument "--headless powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`""
   $triggers = @(
     (New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME),
     (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1))
