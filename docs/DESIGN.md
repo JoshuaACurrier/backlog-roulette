@@ -23,12 +23,33 @@ The Steam client keeps collections in
 | Data | Source | Notes |
 |---|---|---|
 | Owned games, playtime, last played | `IPlayerService/GetOwnedGames/v1` | Key + SteamID64. Needs the profile's Game details to be public. |
-| Type, tags, categories, basic info, assets, release date | `IStoreBrowseService/GetItems/v1` | 50 apps a request, no key. `include_tag_count`, `include_basic_info`, `include_assets`, `include_release`, `include_categories`. A 1.7k-game library takes about 40 s. |
+| Type, tags, categories, basic info, assets, release date | `IStoreBrowseService/GetItems/v1` | 50 apps a request, no key. `include_tag_count`, `include_basic_info`, `include_assets`, `include_release`, `include_categories`, `include_reviews`. A 1.7k-game library takes about 40 s. |
 | Tag names | `IStoreService/GetTagList/v1` | Cache it. |
 | Store page (description, screenshots, genres, Metacritic) | `store.steampowered.com/api/appdetails` | ~200 requests per 5 min. Crawled at 1 request every 1.5 s, games and mods only, unplayed first; refreshed monthly. |
 | Achievements | `ISteamUserStats/GetPlayerAchievements`, `GetSchemaForGame`, `GetGlobalAchievementPercentagesForApp` | On demand when a game page opens; cache for a day. |
 | Artwork | Steam CDN (`header.jpg`, `library_600x900.jpg`, `library_hero.jpg`, `logo.png`) | Newer apps use hashed asset paths; take them from GetItems `assets` when the plain path 404s. |
-| Time to beat (optional) | HowLongToBeat | No official API; keep optional. |
+| Time to beat, co-op details (optional) | IGDB `external_games`, `game_time_to_beats`, `multiplayer_modes` | Twitch application token. 4 requests a second, 500 rows a request. See below. |
+
+## IGDB
+
+`server/src/igdb.ts`, stored in the `igdb` table (one row per game, refreshed monthly; no `igdb_id` means IGDB doesn't have it). IGDB's FAQ allows storing the data and prefers it.
+
+- **Matching** is by Steam app ID: `external_games` with `external_game_source = 1` (Steam), where `uid` is the app ID. When an app is linked to several IGDB games, the lowest ID wins. On the owner's library 1,659 of 1,690 games match.
+- **Time to beat** is in seconds: `hastily`, `normally`, `completely`, and `count` submissions. About half the library has one, mostly from fewer than 5 people, so the page shows the count and calls those rough. The spin filter goes by `normally`, else `hastily`; a game with only `completely` counts as having no time. Averages over 1,000 hours (typos, jokes, endless games) are treated as unknown when read.
+- **Co-op:** Steam's store categories (9 Co-op, 38 online, 39 shared/split screen, 48 LAN) decide whether a game has co-op and which kinds. IGDB adds player counts, campaign, drop-in and split screen. It names the kinds only when Steam just says "Co-op", and stands in for Steam only when the game has no categories.
+- `multiplayer_modes` has one record per platform. Only PC records (Windows, else Mac, else Linux) or ones with no platform are used. A count of 0 means nobody filled it in.
+- IGDB's "no" is often a blank (it says Portal 2 has no co-op campaign), so the page lists only the yeses.
+- **Not used:** HowLongToBeat has no API and puts a bot check in front of its search, and Co-Optimus refuses automated requests. Game pages link to searches for both instead.
+
+## User reviews
+
+From GetItems `reviews.summary_filtered`: all languages, without the off-topic reviews Steam filters out. Read from `items_json`, so they refresh monthly with the rest of the store data. The library sorts by percent positive pulled toward 50 when there are few reviews (`p - (p - 50) * 2^-log10(n + 1)`), so 100% of 3 reviews doesn't beat 98% of 400,000; the page shows Steam's own percentage. Games without a time or reviews sort last in both directions.
+
+## Library filters
+
+The library filters in the browser (`web/src/matching.ts`), the spin on the server (`buildPool`). The time, co-op, Deck and tag rules must stay the same in both; a test in `igdb.test.ts` compares them over every combination. The controls are shared too (`web/src/filters.tsx`).
+
+**Spin from these** passes the library's filters in the address and shows the size of the pool they leave, which is smaller than the list because spins skip played, finished and ruled-out games. It's hidden during a text search, for "Played" and for the Hidden collection, which a spin can't follow. Exclude VR stays the Spin page's own setting. Both pages remember their filters in the browser, separately; the library's search text isn't remembered.
 
 ## Store item types
 
@@ -43,13 +64,15 @@ Built in M3 (`server/src/randomizer.ts`). The server picks with `crypto.randomIn
 2. Minus games in excluded collections. By default these are Hidden, plus manual collections whose name reads as finished or ruled out (*Completed*, *Done*, *Never*, *Abandoned*, *Dropped*…); see `defaultExcludedCollectionIds`. Editable in Settings.
 3. "Include hidden" toggle on the spin panel, off by default.
 4. Minus non-games (DLC, tools, soundtracks), the app's own **Never** and **Not tonight** marks, and games in the tier list's **Never again** tier.
-5. Optional filters:
+5. Optional filters. The panel keeps the per-spin ones in view (collection, time, co-op) and the rest behind "Filters", where anything switched on also shows as a removable chip. Filters live in the address and are remembered in the browser; opening the page with filters in the address uses those, without replacing the remembered ones:
    - **Tags:** any of / all of, listing only the tags present in the current pool, with counts. Store genres are folded into the matching tags.
    - **Collection:** pick only from one ("next games").
    - **Exclude VR:** leaves out Steam category 54 (VR Only). Category 53 (VR Supported) means a headset is optional, so those stay; category 31 is the older catch-all and is ignored.
    - **Steam Deck:** `platforms.steam_deck_compat_category` from GetItems, stored as `apps.deck_compat` (3 Verified, 2 Playable, 1 Unsupported, 0 unknown). "Verified" keeps 3; "Verified or Playable" keeps 2 and 3. Games Steam hasn't rated are left out while the filter is on.
    - **Seed word:** replaces chance with SHA-256 of the normalized phrase. Same phrase and same pool, same game.
-   - Max time to beat, and minimum review score.
+   - **Time to beat:** at most this many hours. Games with no time are left out unless you include them; the panel says how many there are.
+   - **Co-op:** any, online, local or LAN, and optionally at least 3, 4, 6 or 8 players. With a group size, games whose count isn't known are left out.
+   - Minimum review score (not built).
 
 ### Spin styles
 

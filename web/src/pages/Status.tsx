@@ -6,6 +6,7 @@ const JOB_LABELS: Record<string, string> = {
   owned: "Owned games",
   tags: "Tag names",
   "store-items": "Store data",
+  igdb: "Time to beat and co-op (IGDB)",
   images: "Artwork cache",
   "store-details": "Store pages",
   backup: "Backup",
@@ -85,6 +86,9 @@ export function StatusPage() {
             <li className={health.importEnabled ? "good" : "bad"}>
               Collections import {health.importEnabled ? "enabled" : "disabled (set SYNC_TOKEN)"}
             </li>
+            <li>
+              IGDB {health.igdbConfigured ? "configured" : "not configured (optional: set IGDB_CLIENT_ID and IGDB_CLIENT_SECRET for time to beat and co-op details)"}
+            </li>
             <li>Auth: {health.authMode}</li>
             <li>Version {health.version}</li>
           </ul>
@@ -101,6 +105,7 @@ export function StatusPage() {
             </li>
             <Progress label="Store data" {...status.library.storeItems} />
             <Progress label="Store pages" {...status.library.storeDetails} />
+            {health?.igdbConfigured && <Progress label="Looked up on IGDB" {...status.library.igdb} />}
             <li>
               <span>Artwork cache</span>
               <span className="muted">

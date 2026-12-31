@@ -3,6 +3,7 @@ import { formatDate, formatPlaytime, getJson, imageUrl, saveTier, type GameDetai
 import { Link } from "../router";
 import { TierButtons } from "./Tiers";
 import { Lightbox } from "../Lightbox";
+import { PlayFacts } from "../facts";
 import { AchievementsPanel } from "./AchievementsPanel";
 
 export function GamePage({ appid }: { appid: number }) {
@@ -106,6 +107,17 @@ export function GamePage({ appid }: { appid: number }) {
                 </dd>
               </>
             ) : null}
+            {game.reviews && (
+              <>
+                <dt>Reviews</dt>
+                <dd>
+                  {game.reviews.percent}% positive
+                  <div className="muted small">
+                    {[game.reviews.label, `${game.reviews.count.toLocaleString()} on Steam`].filter(Boolean).join(" · ")}
+                  </div>
+                </dd>
+              </>
+            )}
             {game.metacritic !== null && (
               <>
                 <dt>Metacritic</dt>
@@ -125,6 +137,7 @@ export function GamePage({ appid }: { appid: number }) {
               </>
             )}
           </dl>
+          <PlayFacts game={game} />
           {game.collections.length > 0 && (
             <>
               <h2>Collections</h2>
@@ -142,7 +155,7 @@ export function GamePage({ appid }: { appid: number }) {
               <h2>Tags</h2>
               <div className="chips">
                 {game.tags.map((t) => (
-                  <Link key={t.id} className="chip" to={`/library?tag=${t.id}`}>
+                  <Link key={t.id} className="chip" to={`/library?tags=${t.id}`}>
                     {t.name}
                   </Link>
                 ))}

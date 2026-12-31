@@ -139,6 +139,8 @@ export interface StoreItem {
   release?: { steam_release_date?: number; original_release_date?: number };
   /** steam_deck_compat_category: 3 Verified, 2 Playable, 1 Unsupported, 0 Unknown. */
   platforms?: { steam_deck_compat_category?: number; [key: string]: unknown };
+  /** User reviews in every language, without the off-topic ones Steam filters out. */
+  reviews?: { summary_filtered?: { review_count?: number; percent_positive?: number; review_score_label?: string } };
   [key: string]: unknown;
 }
 
@@ -146,7 +148,7 @@ export interface StoreItem {
 export const STORE_ITEMS_BATCH = 50;
 
 /**
- * Batched store data (type, tags, categories, basic info, assets, release date) from the
+ * Batched store data (type, tags, categories, basic info, assets, release date, reviews) from the
  * store's own browse service. Undocumented by Valve but used by the Steam store itself;
  * no API key needed.
  */
@@ -161,6 +163,7 @@ export async function getStoreItems(appids: number[], signal?: AbortSignal, coun
       include_release: true,
       include_categories: true,
       include_platforms: true,
+      include_reviews: true,
     },
   };
   const body = (await getJson(API, "IStoreBrowseService/GetItems/v1/", { input_json: JSON.stringify(input) }, signal)) as {

@@ -23,6 +23,10 @@ if (!config.steamApiKey || !config.steamId) {
   app.log.warn("STEAM_API_KEY and STEAM_ID are not both set; the library sync is off.");
 }
 
+if (Boolean(config.igdbClientId) !== Boolean(config.igdbClientSecret)) {
+  app.log.warn("Only one of IGDB_CLIENT_ID and IGDB_CLIENT_SECRET is set; time to beat and co-op details are off.");
+}
+
 let stopping = false;
 const shutdown = async () => {
   if (stopping) return;

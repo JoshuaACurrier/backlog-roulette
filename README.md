@@ -2,17 +2,20 @@
 
 A self-hosted Steam library browser and backlog randomizer. It knows your **Steam collections**, so it never offers a game you filed under *Completed* or *Never Play*. Spin the reel, get one unplayed game, and start working through the backlog.
 
-> **Status: v1.1.** A personal project that runs every day on a home server. Everything on the roadmap is built and deployed. v1.0 was released on 18 December 2026; its release notes are on the [v1.0.0 release](https://github.com/JoshuaACurrier/backlog-roulette/releases/tag/v1.0.0).
+> **Status: v1.2.** A personal project that runs every day on a home server. Everything on the roadmap is built and deployed. v1.0 was released on 18 December 2026; its release notes are on the [v1.0.0 release](https://github.com/JoshuaACurrier/backlog-roulette/releases/tag/v1.0.0).
 
-> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (90 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (103 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
-- **Your whole Steam library** as a sortable, searchable grid or table, filtered by collection or tag. Artwork anywhere in the app opens that game's page.
+- **Your whole Steam library** as a searchable grid or table, filtered by collection, tags, time to beat, co-op or Steam Deck rating, and sorted by name, playtime, time to beat, Steam user reviews, last played or release date. **Spin from these** takes the same filters to the randomizer. Artwork anywhere in the app opens that game's page.
 - **Game pages:** artwork, developer and publisher, description, tags, playtime, a screenshot viewer with side arrows (and arrow keys or swipe), and your **achievements**: progress, unlock dates, how rare each one is, and the locked ones ordered from the most commonly earned. Hidden achievements stay hidden until you reveal them.
+- **Time to beat and co-op** (optional, from [IGDB](https://www.igdb.com)): how long a rushed, normal or 100% playthrough takes and how many people that's based on, and what kind of co-op a game has, for how many players. Game pages link to searches on HowLongToBeat and Co-Optimus for more.
 - **The randomizer.**
   - It picks from games you've never launched, minus the collections that mean "done" or "no thanks". Those are detected by name and can be edited.
   - Hidden games are left out unless you turn them on. **Exclude VR** leaves out games that need a headset; games where VR is optional stay in. A **Steam Deck** filter keeps only Deck Verified games, or Verified and Playable ones.
+  - Set a **time limit** ("up to 10 hours"), with the choice to keep games nobody has timed yet, or ask for **co-op**: any, online, local or LAN, and how many of you there are.
+  - Your filters are remembered in that browser until you change or clear them.
   - Narrow it by tag ("a random Adventure game") or by collection ("next games").
   - **Seed word:** type a word and it decides the spin instead of chance. The same word on the same pool always lands on the same game, and the reveal shows the hash and roll it came from.
   - Two ways to spin. The **reel** runs past the pick and stops at a random point inside it. The **three-reel slot** lands on a genre, then a decade, then a game from both. Either way the game is picked first, so the style changes the show, not the odds.
@@ -37,6 +40,7 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 | Store info, tags | Steam store APIs (cached in SQLite, refreshed monthly) |
 | Artwork, screenshots, achievement icons | Steam CDN, cached on disk by the server (size-capped) |
 | Achievements | Steam Web API `ISteamUserStats` (your API key), fetched when you open a game and kept for a day |
+| Time to beat, co-op player counts and details | IGDB API (a free Twitch application), stored in SQLite and refreshed monthly. Which games have co-op comes from Steam |
 | Collections | Steam stores these **only on your PC**, so `scripts/sync-collections.ps1` uploads them |
 
 It does not use SteamDB, which has no public API.
@@ -45,6 +49,7 @@ It does not use SteamDB, which has no public API.
 
 - A Steam Web API key: <https://steamcommunity.com/dev/apikey>
 - Your SteamID64, and your Steam profile's **Game details** set to **Public**
+- Optional, for time to beat and co-op details: a free application in the [Twitch developer console](https://dev.twitch.tv/console) (IGDB belongs to Twitch). Any name, `http://localhost` as the redirect URL, client type Confidential
 - Docker, or Node.js 24+ (it uses the built-in `node:sqlite`)
 
 ## Quick start (Docker)
@@ -78,6 +83,7 @@ All settings are environment variables; see [.env.example](.env.example).
 | `STEAM_API_KEY` | Steam Web API key |
 | `STEAM_ID` | SteamID64 of the library owner |
 | `SYNC_TOKEN` | Secret the sync script sends; import is off when empty |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Optional: Twitch application credentials for IGDB. Without them there is no time to beat, and co-op shows only what Steam says |
 | `AUTH_MODE` | `none` (default) or `cloudflare-access` |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Needed for `cloudflare-access` |
 | `PORT`, `DATA_DIR` | Listen port (8080) and data folder (`./data`, `/data` in Docker) |
@@ -118,6 +124,7 @@ The project was built in milestones over a few sessions of conversation with Cla
 - **v0.9** Shareable tier list image, Stats page, give-it-another-shot spins
 - **v1.0** Wrapped, and background achievement fetching for it. Released 18 December 2026.
 - **v1.1** A D tier between C and F
+- **v1.2** Time to beat and co-op details from IGDB, with spin filters for both; Steam user reviews; library sorting by time to beat and reviews; the same tidier, remembered filters on the library and spin pages, and "Spin from these"
 
 A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. v1.0 went out the same way: backup, rollback image, deploy, then every check passed. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -125,4 +132,4 @@ Pull requests are welcome, but this is a personal project, built when the owner 
 
 ## License
 
-[MIT](LICENSE): use it, change it and share it freely; it comes with no warranty. Not affiliated with Valve. Steam and the Steam logo are trademarks of Valve Corporation.
+[MIT](LICENSE): use it, change it and share it freely; it comes with no warranty. Not affiliated with Valve or IGDB. Steam and the Steam logo are trademarks of Valve Corporation.

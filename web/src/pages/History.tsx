@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { formatPlaytime, getJson, imageUrl, OUTCOME_LABELS, sendJson, type HistoryEntry } from "../api";
+import { COOP_LABELS } from "../facts";
 import { Link } from "../router";
 import { loadLibrary } from "./Library";
 
@@ -22,6 +23,8 @@ function filterSummary(h: HistoryEntry, names: Names): string | null {
   if (f.includeHidden) parts.push("hidden included");
   if (f.excludeVr) parts.push("no VR");
   if (f.deck) parts.push(f.deck === "verified" ? "Deck Verified" : "Deck Verified or Playable");
+  if (f.maxHours) parts.push(`up to ${f.maxHours} h${f.unknownTime ? " or unknown" : ""}`);
+  if (f.coop) parts.push(`${COOP_LABELS[f.coop].toLowerCase().replace("lan", "LAN")}${f.players ? ` for ${f.players}+` : ""}`);
   if (f.shot) parts.push("another shot");
   if (f.taste) parts.push("taste-weighted");
   if (f.seed) parts.push(`seeded “${f.seed}”`);

@@ -2,6 +2,7 @@ import type { Db } from "./db.js";
 import { evaluateDynamic, type AppFacts } from "./steam/dynamic.js";
 import type { StoreItem } from "./steam/api.js";
 import type { trimDetails } from "./sync/store.js";
+import { filterTime, gameTime, mergeCoop, parseCoop, type Coop, type GameTime } from "./igdb.js";
 
 /** What the dynamic-collection filters need to know about each owned game. */
 export function loadAppFacts(db: Db, steamId: string): AppFacts[] {
@@ -105,6 +106,8 @@ export interface LibraryProgress {
   owned: number;
   storeItems: { done: number; total: number };
   storeDetails: { done: number; total: number };
+  /** Games looked up on IGDB. */
+  igdb: { done: number; total: number };
   tags: number;
 }
 
@@ -124,16 +127,36 @@ export function libraryProgress(db: Db, steamId: string): LibraryProgress {
      WHERE o.steamid = ? AND a.items_fetched_at IS NOT NULL AND (a.type IN ('game', 'mod') OR a.type IS NULL)
        AND a.store_fetched_at IS NOT NULL`,
   );
+  const igdbDone = one(
+    `SELECT COUNT(*) AS n FROM owned_games o JOIN apps a ON a.appid = o.appid JOIN igdb i ON i.appid = o.appid
+     WHERE o.steamid = ? AND a.items_fetched_at IS NOT NULL AND (a.type IN ('game', 'mod') OR a.type IS NULL)`,
+  );
   const tags = (db.prepare("SELECT COUNT(*) AS n FROM tags").get() as { n: number }).n;
   return {
     owned,
     storeItems: { done: itemsDone, total: owned },
     storeDetails: { done: detailsDone, total: detailsTotal },
+    igdb: { done: igdbDone, total: detailsTotal },
     tags,
   };
 }
 
 // --- Library listing and game pages (M2) ---
+
+/** Steam user reviews. */
+export interface Reviews {
+  /** Percent positive. */
+  percent: number;
+  count: number;
+  /** Steam's words for it, such as "Very Positive". */
+  label: string | null;
+}
+
+export function reviewsOf(item: StoreItem | null): Reviews | null {
+  const r = item?.reviews?.summary_filtered;
+  if (!r?.review_count || typeof r.percent_positive !== "number") return null;
+  return { percent: r.percent_positive, count: r.review_count, label: r.review_score_label ?? null };
+}
 
 export interface LibraryGame {
   appid: number;
@@ -144,6 +167,12 @@ export interface LibraryGame {
   lastPlayed: number | null;
   /** Unix seconds. */
   release: number | null;
+  /** Time to beat in seconds (normal, else rushed), and how many people it's based on. */
+  time: { seconds: number; submissions: number } | null;
+  reviews: Reviews | null;
+  coop: Coop | null;
+  /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
+  deck: number | null;
   tags: number[];
   /** Image versions for cache-busting URLs; null when there is no artwork. */
   img: { capsule: string | null; header: string | null };
@@ -168,8 +197,9 @@ export interface LibraryListing {
 export function libraryListing(db: Db, steamId: string, versions: (appid: number, items: string | null) => LibraryGame["img"]): LibraryListing {
   const rows = db
     .prepare(
-      `SELECT o.appid, a.name, a.type, o.playtime_minutes, o.last_played, a.tag_ids_json, a.items_json
-       FROM owned_games o JOIN apps a ON a.appid = o.appid WHERE o.steamid = ? ORDER BY a.name COLLATE NOCASE`,
+      `SELECT o.appid, a.name, a.type, o.playtime_minutes, o.last_played, a.tag_ids_json, a.items_json, a.category_ids_json, a.deck_compat,
+         i.hastily, i.normally, i.submissions, i.coop_json
+       FROM owned_games o JOIN apps a ON a.appid = o.appid LEFT JOIN igdb i ON i.appid = o.appid WHERE o.steamid = ? ORDER BY a.name COLLATE NOCASE`,
     )
     .all(steamId) as {
     appid: number;
@@ -179,17 +209,21 @@ export function libraryListing(db: Db, steamId: string, versions: (appid: number
     last_played: number | null;
     tag_ids_json: string | null;
     items_json: string | null;
+    category_ids_json: string | null;
+    deck_compat: number | null;
+    hastily: number | null;
+    normally: number | null;
+    submissions: number | null;
+    coop_json: string | null;
   }[];
 
   const seenTags = new Set<number>();
   const games = rows.map((r): LibraryGame => {
     const tags = r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [];
     for (const t of tags) seenTags.add(t);
-    let release: number | null = null;
-    if (r.items_json) {
-      const rel = (JSON.parse(r.items_json) as { release?: { steam_release_date?: number; original_release_date?: number } }).release;
-      release = rel?.original_release_date || rel?.steam_release_date || null;
-    }
+    const item = r.items_json ? (JSON.parse(r.items_json) as StoreItem) : null;
+    const release = item?.release?.original_release_date || item?.release?.steam_release_date || null;
+    const seconds = filterTime(r);
     return {
       appid: r.appid,
       name: r.name,
@@ -197,6 +231,10 @@ export function libraryListing(db: Db, steamId: string, versions: (appid: number
       playtime: r.playtime_minutes,
       lastPlayed: r.last_played,
       release,
+      time: seconds === null ? null : { seconds, submissions: r.submissions ?? 0 },
+      reviews: reviewsOf(item),
+      coop: mergeCoop(r.category_ids_json ? (JSON.parse(r.category_ids_json) as number[]) : null, parseCoop(r.coop_json)),
+      deck: r.deck_compat,
       tags,
       img: versions(r.appid, r.items_json),
     };
@@ -266,6 +304,10 @@ export interface GameDetail {
   /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
   deckCompat: number | null;
   img: LibraryGame["img"] & { hero: string | null };
+  /** IGDB's average times; null when it has none. */
+  time: GameTime | null;
+  coop: Coop | null;
+  reviews: Reviews | null;
   /** False until the store page has been fetched. */
   storeLoaded: boolean;
 }
@@ -278,8 +320,10 @@ export function gameDetail(
 ): GameDetail | null {
   const r = db
     .prepare(
-      `SELECT a.appid, a.name, a.type, a.tag_ids_json, a.items_json, a.store_json, a.deck_compat, o.playtime_minutes, o.last_played, o.steamid
-       FROM apps a LEFT JOIN owned_games o ON o.appid = a.appid AND o.steamid = ? WHERE a.appid = ?`,
+      `SELECT a.appid, a.name, a.type, a.tag_ids_json, a.items_json, a.store_json, a.deck_compat, a.category_ids_json,
+         i.hastily, i.normally, i.completely, i.submissions, i.coop_json, o.playtime_minutes, o.last_played, o.steamid
+       FROM apps a LEFT JOIN igdb i ON i.appid = a.appid
+       LEFT JOIN owned_games o ON o.appid = a.appid AND o.steamid = ? WHERE a.appid = ?`,
     )
     .get(steamId, appid) as
     | {
@@ -290,6 +334,12 @@ export function gameDetail(
         items_json: string | null;
         store_json: string | null;
         deck_compat: number | null;
+        category_ids_json: string | null;
+        hastily: number | null;
+        normally: number | null;
+        completely: number | null;
+        submissions: number | null;
+        coop_json: string | null;
         playtime_minutes: number | null;
         last_played: number | null;
         steamid: string | null;
@@ -324,6 +374,9 @@ export function gameDetail(
     owned: r.steamid !== null,
     playtime: r.playtime_minutes ?? 0,
     lastPlayed: r.last_played,
+    time: gameTime(r),
+    coop: mergeCoop(r.category_ids_json ? (JSON.parse(r.category_ids_json) as number[]) : null, parseCoop(r.coop_json)),
+    reviews: reviewsOf(items),
     release: store?.release_date?.date ?? (releaseUnix ? new Date(releaseUnix * 1000).toISOString().slice(0, 10) : null),
     developers: store?.developers ?? items?.basic_info?.developers?.map((d) => d.name) ?? [],
     publishers: store?.publishers ?? items?.basic_info?.publishers?.map((p) => p.name) ?? [],

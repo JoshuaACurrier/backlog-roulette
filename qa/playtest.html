@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backlog Roulette QA</title>
+<meta name="claude:search" content="A hands-on test checklist for Backlog Roulette, a Steam backlog randomizer. Each check has setup steps and an expected result, with Works and Bug buttons, notes and pasted screenshots that save as you go. Also known as a QA page or playtest page.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;800&family=Figtree:ital,wght@0,400;0,500;0,600;1,400&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: one reading column. A setup guide (static steps) first, then check cards grouped by play checkpoint.
+   Palette: the app's own slate and amber, with its green for good results. */
+:root {
+  --bg: #f3f1ec;
+  --panel: #ffffff;
+  --panel-2: #e8e4da;
+  --text: #1b1f27;
+  --muted: #5f6470;
+  --line: #d5d0c3;
+  --accent: #8a5a00;
+  --accent-soft: #8a5a001a;
+  --hud: #2c6e8f;
+  --ok: #1d7d49;
+  --ok-soft: #1d7d491a;
+  --bug: #bb3328;
+  --bug-soft: #bb33281a;
+  --on-color: #ffffff;
+  --font-head: "Rubik", "Segoe UI", sans-serif;
+  --font-body: "Figtree", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1116; --panel: #171b22; --panel-2: #212733; --text: #eceff4; --muted: #98a1b0; --line: #2c3442;
+    --accent: #ffb938; --accent-soft: #ffb9381f; --hud: #7cc4e6; --ok: #5bd08a; --ok-soft: #5bd08a22; --bug: #ff7a6b; --bug-soft: #ff7a6b22;
+    --on-color: #14100a; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1116; --panel: #171b22; --panel-2: #212733; --text: #eceff4; --muted: #98a1b0; --line: #2c3442;
+  --accent: #ffb938; --accent-soft: #ffb9381f; --hud: #7cc4e6; --ok: #5bd08a; --ok-soft: #5bd08a22; --bug: #ff7a6b; --bug-soft: #ff7a6b22;
+  --on-color: #14100a; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 400 16px/1.55 var(--font-body);
+  margin: 0;
+  padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 800px; margin: 0 auto; }
+code, kbd {
+  font: 500 13px/1.4 var(--font-mono); background: var(--panel-2); border-radius: 4px; padding: 1px 6px;
+  overflow-wrap: anywhere;
+}
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; }
+
+header h1 {
+  font: 26px/1.2 var(--font-head); letter-spacing: .04em; text-transform: uppercase; margin: 0; text-wrap: balance;
+}
+header h1 span { color: var(--hud); }
+.lede { color: var(--muted); margin: 8px 0 0; max-width: 66ch; }
+.stamp { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 10px; font-size: 14px; color: var(--muted); }
+.stamp b { color: var(--text); font-weight: 600; }
+
+.status-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 16px; }
+.counter {
+  font: 13px var(--font-head); letter-spacing: .06em; text-transform: uppercase; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--accent); color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 6px 12px;
+}
+.counter .bugs { color: var(--bug); }
+.storage { font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.storage .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.storage.online .dot { background: var(--ok); }
+
+.session { margin-top: 18px; display: grid; gap: 4px; }
+.session label, .eyebrow {
+  font: 11px var(--font-head); letter-spacing: .12em; text-transform: uppercase; color: var(--muted);
+}
+
+section.part { margin-top: 36px; }
+section.part > h2 {
+  font: 16px var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+  margin: 0 0 4px; display: flex; align-items: center; gap: 12px; text-wrap: balance;
+}
+section.part > h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+section.part > p { color: var(--muted); margin: 0 0 14px; font-size: 15px; max-width: 66ch; }
+
+/* setup guide */
+.how { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+.how p { margin: 0 0 10px; max-width: 66ch; }
+.how p:last-child { margin-bottom: 0; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; font-size: 14px; }
+.flow .node { border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; background: var(--panel-2); }
+.flow .node b { display: block; font: 11px var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--hud); }
+.flow .arrow { color: var(--muted); font-family: var(--font-mono); }
+
+details.step { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; }
+details.step > summary {
+  cursor: pointer; padding: 12px 16px; list-style: none; display: flex; gap: 12px; align-items: baseline;
+  font-weight: 600; font-size: 17px;
+}
+details.step > summary::-webkit-details-marker { display: none; }
+details.step > summary .who {
+  flex: none; font: 10px var(--font-head); letter-spacing: .1em; text-transform: uppercase;
+  color: var(--hud); border: 1px solid var(--hud); border-radius: 3px; padding: 3px 6px;
+}
+details.step > summary::after { content: "+"; margin-left: auto; color: var(--muted); font-family: var(--font-mono); }
+details.step[open] > summary::after { content: "–"; }
+details.step > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
+.step-body { padding: 0 16px 14px; }
+.step-body ol, .step-body ul { margin: 0; padding-left: 22px; display: grid; gap: 6px; max-width: 68ch; }
+.step-body p { margin: 8px 0 0; max-width: 68ch; color: var(--muted); font-size: 15px; }
+.path { font-weight: 600; }
+.path i { font-style: normal; color: var(--muted); padding: 0 4px; }
+.table-wrap { overflow-x: auto; margin-top: 10px; }
+table { border-collapse: collapse; font-size: 14px; min-width: 420px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 11px var(--font-head); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+/* check cards */
+.item {
+  background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--line); border-radius: 8px;
+  padding: 14px 16px 12px; margin-bottom: 12px;
+}
+.item.works { border-left-color: var(--ok); }
+.item.bug { border-left-color: var(--bug); }
+.item-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 14px; }
+.item-head > div { min-width: 0; flex: 1 1 320px; }
+.item-title { font-weight: 600; font-size: 18px; margin: 0; }
+.item.works .item-title { color: var(--ok); }
+.item.bug .item-title { color: var(--bug); }
+
+.verdict { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex: none; }
+.verdict button {
+  border: none; background: var(--panel-2); color: var(--text); cursor: pointer; padding: 6px 14px;
+  font: 11px var(--font-head); letter-spacing: .08em; text-transform: uppercase;
+}
+.verdict button + button { border-left: 1px solid var(--line); }
+.verdict button[aria-pressed="true"][data-v="works"] { background: var(--ok); color: var(--on-color); }
+.verdict button[aria-pressed="true"][data-v="bug"] { background: var(--bug); color: var(--on-color); }
+.verdict button:focus-visible, .add-shot:focus-visible, .shot .del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 15px; }
+.facts dt { font: 10px/2.1 var(--font-head); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.facts dd { margin: 0; min-width: 0; max-width: 66ch; }
+.facts dd.why { color: var(--muted); }
+
+.item-body { margin-top: 10px; display: grid; gap: 8px; }
+textarea {
+  width: 100%; min-height: 36px; resize: vertical; background: var(--panel-2); color: var(--text);
+  border: 1px solid transparent; border-radius: 6px; font: 400 15px/1.5 var(--font-body); padding: 7px 10px;
+}
+textarea::placeholder { color: var(--muted); }
+textarea:focus-visible { outline: none; border-color: var(--accent); }
+#session-text { min-height: 48px; }
+
+.shot-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.shot { position: relative; width: 108px; height: 68px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--panel-2); flex: none; }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.shot .del {
+  position: absolute; top: 3px; right: 3px; border: none; border-radius: 4px; background: #070d18cc; color: #fff;
+  font: 12px var(--font-body); padding: 2px 6px; cursor: pointer; opacity: 0;
+}
+.shot:hover .del, .shot:focus-within .del, .shot .del.armed { opacity: 1; }
+.shot .del.armed { background: var(--bug); }
+.shot.pending { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; }
+.add-shot {
+  border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 6px;
+  padding: 5px 12px; font: 14px var(--font-body); cursor: pointer;
+}
+.add-shot:hover { color: var(--accent); border-color: var(--accent); }
+.savenote { font-size: 12px; color: var(--muted); min-height: 16px; }
+
+.foot { margin-top: 30px; color: var(--muted); font-size: 14px; max-width: 66ch; }
+
+#lightbox { position: fixed; inset: 0; background: #050810e6; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }
+#lightbox[hidden] { display: none; }
+#lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; }
+
+@media (max-width: 520px) {
+  .facts { grid-template-columns: 1fr; }
+  .facts dt { line-height: 1.4; margin-top: 4px; }
+  header h1 { font-size: 21px; }
+}
+@media (prefers-reduced-motion: no-preference) { .item { transition: border-color .2s ease; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <h1>Backlog <span>Roulette</span> QA</h1>
+    <p class="lede">Version 1.2 adds time to beat and co-op details from IGDB with spin filters for both, plus Steam user reviews and new library sorting. Mark each check <b>Works</b> or <b>Bug</b> and write what you saw. Notes and screenshots save as you go, and Claude reads them from here next session.</p>
+    <div class="stamp">
+      <span>Version <b>1.2.0</b></span>
+      <span>Branch <code>feature/v1.2-igdb</code></span>
+      <span>Database schema <b>9</b></span>
+    </div>
+    <div class="status-bar">
+      <span class="counter" id="count">0 / 0 checked</span>
+      <span class="storage" id="storage"><span class="dot"></span><span id="storage-text">Connecting to the shared store…</span></span>
+    </div>
+    <div class="session">
+      <label for="session-text">Where you tested</label>
+      <textarea id="session-text" rows="2" placeholder="e.g. Local copy on the desktop in Edge, then the home server on my phone."></textarea>
+      <div class="savenote" id="save-session"></div>
+    </div>
+  </header>
+
+  <section class="part">
+    <h2>How it works</h2>
+    <div class="how">
+      <p><b>Steam</b> decides whether a game has co-op, and whether it's online, local or LAN. <b>IGDB</b> adds player counts, campaign, drop-in and split screen, plus the time to beat.</p>
+      <p>IGDB knows almost every game in the library, but only about half have a time, and most of those come from fewer than five people. The game page calls those rough estimates.</p>
+    </div>
+  </section>
+
+  <section class="part">
+    <h2>Setup</h2>
+    <p>This runs a local copy next to the one on the home server. It doesn't touch the server or its data.</p>
+    <details class="step" open>
+      <summary><span class="who">PC</span>Start the local copy</summary>
+      <div class="step-body">
+        <ol>
+          <li>Open a terminal in the <code>backlog-roulette</code> folder, on the <code>feature/v1.2-igdb</code> branch.</li>
+          <li>Run <code>npm run build</code>, then <code>npm start</code>.</li>
+          <li>Open <code>http://localhost:8080</code>.</li>
+          <li>Wait about a minute, then open <b>Status</b>. The filters are ready when <b>Looked up on IGDB</b> reaches 100%.</li>
+        </ol>
+        <p>The local copy starts empty: no tier list, history or Steam collections. So finished and hidden games can come up here, and that isn't a bug. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</p>
+      </div>
+    </details>
+  </section>
+
+  <main id="groups"></main>
+
+  <p class="foot">
+    Paste a screenshot straight into a notes box (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, then <kbd>Ctrl</kbd>+<kbd>V</kbd>), or use Attach screenshot.
+    If something breaks badly, the game's log is <code>pd.log</code> next to the exe when started with <code>--log</code>: paste the last lines into the notes.
+  </p>
+</div>
+
+<div id="lightbox" hidden><img alt="Screenshot, enlarged"></div>
+<input type="file" id="filepick" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+
+<script>
+const BUILD = "backlog-roulette-2026-12-31";
+const GROUPS = [
+  {
+    "name": "First sync",
+    "note": "Does the new data arrive?",
+    "items": [
+      {
+        "id": "sync",
+        "title": "IGDB lookup finishes",
+        "set": "Status page, about a minute after the first start",
+        "check": "The Server card says IGDB configured. Looked up on IGDB reaches 100%, and Time to beat and co-op (IGDB) says ok.",
+        "why": "New background job. It took 10 seconds for 1,690 games in Claude's run."
+      }
+    ]
+  },
+  {
+    "name": "Game pages",
+    "note": "Look in the panel on the right, under the playtime details.",
+    "items": [
+      {
+        "id": "time",
+        "title": "Time to beat looks believable",
+        "set": "Open three or four games you've finished",
+        "check": "Rushed, Normal and 100% are roughly what you'd expect, with the number of submissions underneath. Note any that are far off.",
+        "why": "The numbers are IGDB's. Only you can say whether they're good enough to be useful."
+      },
+      {
+        "id": "rough",
+        "title": "Rough estimates and missing times",
+        "set": "Open a few lesser-known games",
+        "check": "Fewer than five submissions shows Rough estimate. A game with no time says No estimate.",
+        "why": "This will be the most common case in your library."
+      },
+      {
+        "id": "coop",
+        "title": "Co-op details",
+        "set": "It Takes Two, Stardew Valley, and co-op games you know well",
+        "check": "It Takes Two shows Online (up to 2), Local (up to 2), Campaign and Split screen. Other games match what you know. Single-player games have no Co-op section.",
+        "why": "Combines two sources. Claude checked five games."
+      },
+      {
+        "id": "links",
+        "title": "HowLongToBeat and Co-Optimus links",
+        "set": "The two links in the same panel, on a couple of games",
+        "check": "HowLongToBeat opens searching for the game. Find on Co-Optimus opens a DuckDuckGo search limited to that site, with the game near the top.",
+        "why": "Untested. Both sites block automated requests, so Claude couldn't open them."
+      }
+    ]
+  },
+  {
+    "name": "Spin filters",
+    "note": "Time and co-op sit in the top row. Everything else is behind the Filters button.",
+    "items": [
+      {
+        "id": "panel",
+        "title": "Tidier filter panel",
+        "set": "Open Filters, switch on Exclude VR and pick two tags, then close it",
+        "check": "The button counts what is on. Each one shows as a chip you can click to remove, and Clear all resets every filter, including time and co-op.",
+        "why": "Rebuilt after your note that the panel was too long."
+      },
+      {
+        "id": "remember",
+        "title": "Filters are remembered",
+        "set": "Set a time limit, co-op and a tag. Go to Library, then back to Spin from the menu. Then close the tab and open the app again",
+        "check": "The same filters are on both times, and the Filters section is open or closed as you left it. After Clear all, they stay cleared.",
+        "why": "You asked for this. It is kept per browser, so your phone and PC each have their own."
+      },
+      {
+        "id": "hours",
+        "title": "Time limit",
+        "set": "Spin page, choose Up to 5 hours, then Up to 20 hours",
+        "check": "The pool count drops, and is bigger for 20 than for 5. The game you land on fits the limit.",
+        "why": "Uses the Normal time, or Rushed when there's no Normal."
+      },
+      {
+        "id": "notime",
+        "title": "Include games with no time",
+        "set": "With a time limit on, click include them in the line underneath",
+        "check": "The pool grows by the number of games in that line. Clicking leave them out undoes it.",
+        "why": "Over half of the unplayed games have no time, so without this they'd disappear."
+      },
+      {
+        "id": "cooptype",
+        "title": "Co-op and group size",
+        "set": "Choose Online co-op, then 4 or more players. Spin a few times",
+        "check": "The group size menu appears once co-op is chosen. Every pick has online co-op for at least four.",
+        "why": "Games with an unknown player count are left out when a group size is set."
+      },
+      {
+        "id": "reveal",
+        "title": "The reveal line",
+        "set": "Spin until a game with a time or co-op comes up",
+        "check": "Under the description, a line such as About 15 h to beat · Co-op: Online (up to 2), Campaign.",
+        "why": "New, and not looked at in a browser yet."
+      },
+      {
+        "id": "modes",
+        "title": "Bracket, slot and history",
+        "set": "With a time limit and co-op on, play a bracket and a three-reel spin, then open History",
+        "check": "Both only offer matching games. History lists the filters, such as up to 20 h · online co-op for 4+.",
+        "why": "They share the same pool code, but were only tested automatically."
+      }
+    ]
+  },
+  {
+    "name": "Library",
+    "note": "The Library page, in both Grid and Table view.",
+    "items": [
+      {
+        "id": "sort-time",
+        "title": "Sort by time to beat",
+        "set": "Library, Sort: Time to beat. Try Never played as well, and flip the arrow",
+        "check": "Shortest first, with games that have no time at the end whichever way the arrow points. A ~ marks rough estimates. Grid cards show the time under the name.",
+        "why": "New. Anything over 1,000 hours is treated as no time, because IGDB has some silly entries."
+      },
+      {
+        "id": "sort-reviews",
+        "title": "Sort by user reviews",
+        "set": "Library, Sort: User reviews. In Table view, click the column headings too",
+        "check": "Well-loved games with lots of reviews come first. Percentages match the Steam store. Hovering shows Steam's wording, such as Very Positive.",
+        "why": "New. Games with few reviews are ranked a little lower, so the order won't be strictly by percentage."
+      },
+      {
+        "id": "lib-filters",
+        "title": "Library filters",
+        "set": "Library, open Filters. Set a time limit, co-op, a Deck rating and two tags",
+        "check": "The list narrows each time. Every filter shows as a chip you can remove, and Clear all resets the filters but keeps your sort and view.",
+        "why": "New toolbar. The rules are the same as the Spin page's."
+      },
+      {
+        "id": "lib-remember",
+        "title": "Library remembers your setup",
+        "set": "Choose Table view, a sort and a filter. Go to Stats, then back to Library",
+        "check": "The same view, sort and filters are on. The search text is not remembered. Clicking a tag on a game page shows only that tag, in your usual view and sort.",
+        "why": "New. Kept per browser, separately from the Spin page."
+      },
+      {
+        "id": "spin-these",
+        "title": "Spin from these",
+        "set": "Filter the library, note the number on the button, then click it",
+        "check": "The Spin page opens with the same filters and the same number in the pool. The button is hidden while you search by text or show only played games.",
+        "why": "New. The number is lower than the list, because spins skip games you've played or finished."
+      },
+      {
+        "id": "lib-phone",
+        "title": "Library on a phone",
+        "set": "A narrow browser window",
+        "check": "The controls line up in pairs, nothing is cut off, and you can see games without much scrolling.",
+        "why": "The toolbar was rebuilt to take up less room."
+      }
+    ]
+  },
+  {
+    "name": "Already known, no need to report",
+    "note": "Mark these Works if they look as described, Bug if they're worse.",
+    "items": [
+      {
+        "id": "known-campaign",
+        "title": "Campaign missing on some co-op games",
+        "set": "Portal 2",
+        "check": "No Campaign tag, although it has a co-op campaign.",
+        "why": "IGDB has it wrong. The page only lists what IGDB says yes to, and never says No campaign."
+      },
+      {
+        "id": "known-count",
+        "title": "Odd or missing player counts",
+        "set": "Terraria shows up to 255",
+        "check": "Counts are the technical maximum, and some games have none.",
+        "why": "Taken from IGDB as they are."
+      }
+    ]
+  },
+  {
+    "name": "Look and feel",
+    "note": "Quick checks while you're there.",
+    "items": [
+      {
+        "id": "phone",
+        "title": "Spin panel on a phone",
+        "set": "A narrow browser window, or your phone once this is deployed",
+        "check": "The menus and filter chips wrap neatly and nothing is cut off.",
+        "why": "The panel was rearranged. Claude checked it at phone size in a desktop browser only."
+      },
+      {
+        "id": "general",
+        "title": "Anything else",
+        "free": true,
+        "set": "",
+        "check": "Anything that looked wrong, surprised you, or would make this more useful.",
+        "why": ""
+      }
+    ]
+  }
+];
+
+const ALL = GROUPS.flatMap((g) => g.items);
+const state = Object.fromEntries(ALL.map((i) => [i.id, { status: "", notes: "", shots: [] }]));
+let sessionText = "";
+let db = null, assets = null, activeItem = null;
+const saveChain = {};
+const LS_KEY = "br-qa-" + BUILD;
+
+const $ = (id) => document.getElementById(id);
+function h(tag, attrs = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : String(c));
+  return n;
+}
+
+// ---------------------------------------------------------------- render
+for (const g of GROUPS) {
+  $("groups").append(h("section", { class: "part" }, h("h2", { text: g.name }), h("p", { text: g.note }), g.items.map(renderItem)));
+}
+
+function renderItem(item) {
+  const verdict = h("div", { class: "verdict", role: "group", "aria-label": `Result for ${item.title}` },
+    h("button", { type: "button", "data-v": "works", "aria-pressed": "false", id: `works-${item.id}`, text: item.free ? "Nothing more" : "Works" }),
+    item.free ? null : h("button", { type: "button", "data-v": "bug", "aria-pressed": "false", id: `bug-${item.id}`, text: "Bug" }));
+  const facts = h("dl", { class: "facts" },
+    item.set ? [h("dt", { text: "Set up" }), h("dd", { text: item.set })] : null,
+    h("dt", { text: item.free ? "Notes" : "Check" }), h("dd", { text: item.check }),
+    item.why ? [h("dt", { text: "Why" }), h("dd", { class: "why", text: item.why })] : null);
+  const notes = h("textarea", { id: `notes-${item.id}`, rows: "1",
+    placeholder: item.free ? "Anything at all…" : "What you saw, and for which game. Paste a screenshot here too." });
+  const add = h("button", { type: "button", class: "add-shot", id: `add-${item.id}`, hidden: true, text: "Attach screenshot" });
+  const el = h("article", { class: "item", id: `item-${item.id}` },
+    h("div", { class: "item-head" }, h("div", {}, h("h3", { class: "item-title", text: item.title })), verdict),
+    facts,
+    h("div", { class: "item-body" }, notes, h("div", { class: "shot-row", id: `shots-${item.id}` }, add), h("div", { class: "savenote", id: `save-${item.id}` })));
+
+  verdict.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-v]");
+    if (!b) return;
+    state[item.id].status = state[item.id].status === b.dataset.v ? "" : b.dataset.v;
+    applyItem(item.id); persist(item.id);
+  });
+  let timer = null;
+  notes.addEventListener("input", () => {
+    state[item.id].notes = notes.value; autoGrow(notes);
+    clearTimeout(timer); timer = setTimeout(() => persist(item.id), 800);
+  });
+  notes.addEventListener("focus", () => { activeItem = item.id; });
+  notes.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) { e.preventDefault(); files.forEach((f) => uploadShot(item.id, f)); }
+  });
+  add.addEventListener("click", () => { activeItem = item.id; $("filepick").click(); });
+  return el;
+}
+
+$("filepick").addEventListener("change", (e) => {
+  if (activeItem) [...e.target.files].forEach((f) => uploadShot(activeItem, f));
+  e.target.value = "";
+});
+
+function autoGrow(t) { t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight + 4, 360) + "px"; }
+
+function applyItem(id) {
+  const s = state[id], el = $("item-" + id);
+  el.classList.toggle("works", s.status === "works");
+  el.classList.toggle("bug", s.status === "bug");
+  el.querySelectorAll(".verdict button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === s.status)));
+  const notes = $("notes-" + id);
+  if (document.activeElement !== notes && notes.value !== s.notes) { notes.value = s.notes; autoGrow(notes); }
+  renderShots(id);
+  updateMeter();
+}
+
+function updateMeter() {
+  const done = ALL.filter((i) => state[i.id].status).length;
+  const bugs = ALL.filter((i) => state[i.id].status === "bug").length;
+  $("count").replaceChildren(`${done} / ${ALL.length} checked`, bugs ? h("span", { class: "bugs", text: ` · ${bugs} bug${bugs === 1 ? "" : "s"}` }) : "");
+}
+
+// ---------------------------------------------------------------- screenshots
+function renderShots(id) {
+  const row = $("shots-" + id);
+  row.querySelectorAll(".shot:not(.pending)").forEach((n) => n.remove());
+  for (const shotId of state[id].shots) {
+    const img = h("img", { src: "/_blob/" + shotId, alt: "QA screenshot" });
+    img.addEventListener("click", () => { const box = $("lightbox"); box.querySelector("img").src = img.src; box.hidden = false; });
+    // two clicks to delete (the viewer has no confirm dialog)
+    const del = h("button", { type: "button", class: "del", title: "Delete screenshot", text: "✕" });
+    del.addEventListener("click", async () => {
+      if (!del.classList.contains("armed")) {
+        del.classList.add("armed"); del.textContent = "Delete?";
+        setTimeout(() => { del.classList.remove("armed"); del.textContent = "✕"; }, 3000);
+        return;
+      }
+      state[id].shots = state[id].shots.filter((s) => s !== shotId);
+      renderShots(id); persist(id);
+      try { await assets?.delete(shotId); } catch { /* already gone */ }
+    });
+    row.insertBefore(h("div", { class: "shot" }, img, del), $("add-" + id));
+  }
+}
+
+async function uploadShot(id, file) {
+  if (!assets) { note(id, "Screenshots need the shared store, which this view doesn't have. Describe it in the notes instead."); return; }
+  const pending = h("div", { class: "shot pending", text: "uploading…" });
+  $("shots-" + id).insertBefore(pending, $("add-" + id));
+  try {
+    const result = await assets.upload(file);
+    state[id].shots = [...state[id].shots, result.id];
+    persist(id);
+  } catch (err) {
+    note(id, err?.code === "too_large" ? "That image is over 20 MB." : "The upload didn't go through. Try again.");
+  }
+  pending.remove();
+  renderShots(id);
+}
+
+$("lightbox").addEventListener("click", (e) => { e.currentTarget.hidden = true; });
+addEventListener("keydown", (e) => { if (e.key === "Escape") $("lightbox").hidden = true; });
+
+// ---------------------------------------------------------------- storage
+function note(id, text) {
+  const el = $("save-" + id);
+  el.textContent = text;
+  setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000);
+}
+
+function localAll() { try { return JSON.parse(localStorage.getItem(LS_KEY) ?? "{}"); } catch { return {}; } }
+function localPut(key, body) {
+  try { const all = localAll(); all[key] = body; localStorage.setItem(LS_KEY, JSON.stringify(all)); return true; } catch { return false; }
+}
+
+function write(key, path, body, noteId) {
+  if (db) {
+    saveChain[key] = (saveChain[key] ?? Promise.resolve())
+      .then(() => db.doc(path).set(body))
+      .then(() => note(noteId, "Saved"))
+      .catch(() => note(noteId, "Not saved. It will try again on your next change."));
+  } else {
+    note(noteId, localPut(key, body) ? "Saved in this browser" : "This browser won't save. Copy your notes somewhere safe.");
+  }
+}
+const persist = (id) => write(id, `qa/${BUILD}/items/${id}`, { ...state[id], updatedAt: new Date().toISOString() }, id);
+
+const sessionBox = $("session-text");
+let sessionTimer = null;
+sessionBox.addEventListener("input", () => {
+  sessionText = sessionBox.value; autoGrow(sessionBox);
+  clearTimeout(sessionTimer);
+  sessionTimer = setTimeout(() => write("__session", `qa/${BUILD}/meta/session`, { text: sessionText, updatedAt: new Date().toISOString() }, "session"), 800);
+});
+
+function applySnapshot(id, data) {
+  if (!data) return;
+  if (id === "session" || id === "__session") {
+    sessionText = typeof data.text === "string" ? data.text : "";
+    if (document.activeElement !== sessionBox) { sessionBox.value = sessionText; autoGrow(sessionBox); }
+    return;
+  }
+  if (!(id in state)) return;
+  state[id].status = data.status === "works" || data.status === "bug" ? data.status : "";
+  state[id].notes = typeof data.notes === "string" ? data.notes : "";
+  state[id].shots = Array.isArray(data.shots) ? data.shots.filter((s) => typeof s === "string") : [];
+  applyItem(id);
+}
+
+function setStorage(online, text) { $("storage").classList.toggle("online", online); $("storage-text").textContent = text; }
+
+(async () => {
+  ALL.forEach((i) => applyItem(i.id));
+  const use = (name) => (window.claude?.use ? claude.use(name).catch(() => null) : Promise.resolve(null));
+  const [dbCap, assetsCap] = await Promise.all([use("db"), use("assets")]);
+  db = dbCap; assets = assetsCap;
+  if (assets) ALL.forEach((i) => { $("add-" + i.id).hidden = false; });
+  if (db) {
+    setStorage(true, "Shared store connected. Claude can read your results.");
+    db.collection(`qa/${BUILD}/items`).onSnapshot(
+      (snap) => snap.docs.forEach((d) => { if (d.exists) applySnapshot(d.id, d.data()); }),
+      () => { db = null; setStorage(false, "Lost the shared store. Changes now save in this browser only."); });
+    db.doc(`qa/${BUILD}/meta/session`).onSnapshot((d) => { if (d.exists) applySnapshot("session", d.data()); }, () => {});
+  } else {
+    setStorage(false, "Saving in this browser only. Open the published page for Claude to see your results.");
+    Object.entries(localAll()).forEach(([id, data]) => applySnapshot(id, data));
+  }
+})();
+</script>
+</body>
+</html>

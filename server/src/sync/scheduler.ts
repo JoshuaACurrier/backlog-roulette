@@ -7,8 +7,9 @@ import { recordSnapshot } from "../stats.js";
 import { crawlAppDetails, crawlStoreItems, refreshTagNames, sleep, type CrawlOptions } from "./store.js";
 import { prefillCapsules, type ImageCache } from "../images.js";
 import type { AchievementStore } from "../achievements.js";
+import { crawlIgdb } from "../igdb.js";
 
-export type JobName = "owned" | "tags" | "store-items" | "achievements" | "images" | "store-details" | "backup";
+export type JobName = "owned" | "tags" | "store-items" | "igdb" | "achievements" | "images" | "store-details" | "backup";
 
 /** Wrapped covers this year and last, so achievements are kept current for games played since 1 January last year. */
 export function achievementsSince(now = new Date()): number {
@@ -187,6 +188,10 @@ export class Scheduler {
     }
     await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
     await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);
+    const { igdbClientId, igdbClientSecret } = this.config;
+    if (igdbClientId && igdbClientSecret) {
+      await this.jobs.run("igdb", () => crawlIgdb(this.db, igdbClientId, igdbClientSecret, { signal }), signal);
+    }
     if (this.achievements) {
       const store = this.achievements;
       await this.jobs.run("achievements", () => store.crawlPlayed(achievementsSince(), { signal }), signal);

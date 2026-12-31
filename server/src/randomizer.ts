@@ -4,6 +4,7 @@ import { PLAYABLE_TYPES } from "./steam/api.js";
 import { defaultExcludedCollectionIds, type SteamCollection } from "./steam/collections.js";
 import { evaluateDynamic } from "./steam/dynamic.js";
 import { imageVersions } from "./images.js";
+import { coopMatches, filterTime, mergeCoop, parseCoop, type CoopType } from "./igdb.js";
 import { loadAppFacts } from "./library.js";
 import { MIN_RANKED, strongestTags, TasteError, tasteModel, tasteWeights, weightedIndex } from "./taste.js";
 
@@ -15,8 +16,8 @@ import { MIN_RANKED, strongestTags, TasteError, tasteModel, tasteWeights, weight
  *   3. minus the excluded collections (Hidden among them unless "include hidden" is on),
  *   4. minus the games marked Never, those marked Not tonight until it expires, and
  *      those in the tier list's Never again tier,
- *   5. narrowed by the spin's filters: VR-only games out, Steam Deck rating, one
- *      collection, and tags (any or all of them).
+ *   5. narrowed by the spin's filters: VR-only games out, Steam Deck rating, time to
+ *      beat, co-op, one collection, and tags (any or all of them).
  *
  * A spin with a seed phrase is reproducible: the same phrase on the same pool picks the
  * same game (see seededDraws).
@@ -135,6 +136,14 @@ export interface SpinFilters {
   excludeVr?: boolean;
   /** Only Deck Verified games, or Verified and Playable ones. */
   deck?: DeckFilter;
+  /** Only games a normal playthrough of takes at most this many hours. */
+  maxHours?: number;
+  /** With maxHours: keep games IGDB has no time for. */
+  unknownTime?: boolean;
+  /** Only games with this kind of co-op, or any kind. */
+  coop?: CoopType | "any";
+  /** With coop: for at least this many players. Games without a known count only pass at 2. */
+  players?: number;
   /** A phrase that decides the spin instead of chance (spins only, not the pool). */
   seed?: string;
   /** Lean the spin toward games like the ones ranked high in the tier list (spins only). */
@@ -166,6 +175,8 @@ export interface Pool {
   games: PoolGame[];
   /** Tag counts among the pool before the tag filter, so the picker shows what's there. */
   tagCounts: Map<number, number>;
+  /** With maxHours: games matching everything else that have no time to beat. */
+  noTime: number;
   /** Excluded collections that couldn't be evaluated (dynamic ones with unknown filters). */
   skippedExclusions: string[];
 }
@@ -181,12 +192,14 @@ function collectionMembers(row: CollectionRow, facts: ReturnType<typeof loadAppF
 
 export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, now = nowSeconds()): Pool {
   const settings = getSettings(db, steamId);
+  const columns = `o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat, i.hastily, i.normally, i.coop_json`;
+  const from = `FROM owned_games o JOIN apps a ON a.appid = o.appid LEFT JOIN igdb i ON i.appid = o.appid`;
   const rows = db
     .prepare(
       filters.shot
-        ? `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
+        ? `SELECT ${columns} ${from}
            WHERE o.steamid = ? AND o.playtime_minutes BETWEEN ? AND ? AND COALESCE(o.last_played, 0) < ? ORDER BY o.appid`
-        : `SELECT o.appid, a.name, a.type, o.playtime_minutes, a.tag_ids_json, a.category_ids_json, a.deck_compat FROM owned_games o JOIN apps a ON a.appid = o.appid
+        : `SELECT ${columns} ${from}
            WHERE o.steamid = ? AND o.playtime_minutes <= ? ORDER BY o.appid`,
     )
     .all(...(filters.shot ? [steamId, SHOT.minMinutes, SHOT.maxMinutes, now - SHOT.idleDays * DAY] : [steamId, settings.playtimeThresholdMinutes])) as {
@@ -197,6 +210,9 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     tag_ids_json: string | null;
     category_ids_json: string | null;
     deck_compat: number | null;
+    hastily: number | null;
+    normally: number | null;
+    coop_json: string | null;
   }[];
 
   const collections = collectionRows(db, steamId);
@@ -224,25 +240,36 @@ export function buildPool(db: Db, steamId: string, filters: SpinFilters = {}, no
     only = c ? (collectionMembers(c, facts) ?? new Set()) : new Set();
   }
 
+  const tags = filters.tags?.filter((t) => Number.isInteger(t)) ?? [];
+  const tagged = (g: PoolGame) =>
+    !tags.length || (filters.tagMode === "all" ? tags.every((t) => g.tags.includes(t)) : tags.some((t) => g.tags.includes(t)));
+
   const base: PoolGame[] = [];
+  let noTime = 0;
   for (const r of rows) {
     if (r.type !== null && !PLAYABLE_TYPES.includes(r.type)) continue;
     if (out.has(r.appid)) continue;
     if (only && !only.has(r.appid)) continue;
-    if (filters.excludeVr && r.category_ids_json && (JSON.parse(r.category_ids_json) as number[]).includes(VR_ONLY_CATEGORY)) continue;
+    const categories = r.category_ids_json ? (JSON.parse(r.category_ids_json) as number[]) : null;
+    if (filters.excludeVr && categories?.includes(VR_ONLY_CATEGORY)) continue;
     if (filters.deck === "verified" && r.deck_compat !== DECK.verified) continue;
     if (filters.deck === "playable" && r.deck_compat !== DECK.verified && r.deck_compat !== DECK.playable) continue;
-    base.push({ appid: r.appid, name: r.name, tags: r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [] });
+    if (filters.coop && !coopMatches(mergeCoop(categories, parseCoop(r.coop_json)), filters.coop, filters.players)) continue;
+    const game = { appid: r.appid, name: r.name, tags: r.tag_ids_json ? (JSON.parse(r.tag_ids_json) as number[]) : [] };
+    if (filters.maxHours) {
+      const time = filterTime(r);
+      if (time === null) {
+        if (tagged(game)) noTime++;
+        if (!filters.unknownTime) continue;
+      } else if (time > filters.maxHours * 3600) continue;
+    }
+    base.push(game);
   }
 
   const tagCounts = new Map<number, number>();
   for (const g of base) for (const t of g.tags) tagCounts.set(t, (tagCounts.get(t) ?? 0) + 1);
 
-  const tags = filters.tags?.filter((t) => Number.isInteger(t)) ?? [];
-  const games = tags.length
-    ? base.filter((g) => (filters.tagMode === "all" ? tags.every((t) => g.tags.includes(t)) : tags.some((t) => g.tags.includes(t))))
-    : base;
-  return { games, tagCounts, skippedExclusions };
+  return { games: base.filter(tagged), tagCounts, noTime, skippedExclusions };
 }
 
 // --- Spin ---
@@ -441,6 +468,8 @@ function recordPick(db: Db, steamId: string, appid: number, filters: SpinFilters
     ...(filters.includeHidden ? { includeHidden: true } : {}),
     ...(filters.excludeVr ? { excludeVr: true } : {}),
     ...(filters.deck ? { deck: filters.deck } : {}),
+    ...(filters.maxHours ? { maxHours: filters.maxHours, ...(filters.unknownTime ? { unknownTime: true } : {}) } : {}),
+    ...(filters.coop ? { coop: filters.coop, ...(filters.players && filters.players > 2 ? { players: filters.players } : {}) } : {}),
     ...(filters.seed ? { seed: filters.seed } : {}),
     ...(filters.taste ? { taste: true } : {}),
     ...(filters.bracket ? { bracket: filters.bracket } : {}),

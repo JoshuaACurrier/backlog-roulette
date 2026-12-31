@@ -169,6 +169,24 @@ CREATE TABLE play_log (
   PRIMARY KEY (steamid, day, appid)
 );
 `,
+  // 8: time to beat (seconds) and co-op details from IGDB. A row with no igdb_id: IGDB doesn't have the game.
+  `
+CREATE TABLE igdb (
+  appid       INTEGER PRIMARY KEY,
+  igdb_id     INTEGER,
+  hastily     INTEGER,
+  normally    INTEGER,
+  completely  INTEGER,
+  submissions INTEGER,
+  coop_json   TEXT,
+  fetched_at  INTEGER NOT NULL
+);
+`,
+  // 9: user reviews are read from items_json; mark store data fetched without them for a refetch.
+  `
+UPDATE apps SET items_fetched_at = 1
+  WHERE items_fetched_at IS NOT NULL AND items_json IS NOT NULL AND json_extract(items_json, '$.reviews') IS NULL;
+`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;

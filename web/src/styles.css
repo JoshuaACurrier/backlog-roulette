@@ -163,6 +163,19 @@ select {
   margin-bottom: 20px;
 }
 
+.library .more-filters,
+.library .no-time,
+.library .active-filters {
+  margin: 0 0 12px;
+}
+.library .more-filters {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.library-count .secondary {
+  padding: 5px 12px;
+}
+
 /* --- Library grid --- */
 
 .grid {
@@ -210,6 +223,11 @@ select {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.card-game .stat {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 600;
 }
 .badge {
   position: absolute;
@@ -346,6 +364,21 @@ table.games .num {
 .game-side dd {
   margin: 0;
 }
+.fact-row {
+  display: contents;
+}
+.play-facts dl {
+  margin-bottom: 6px;
+}
+.play-facts p {
+  margin: 0 0 14px;
+}
+.play-facts .chips {
+  margin-bottom: 6px;
+}
+.quick-facts {
+  margin: 0 0 14px;
+}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -426,6 +459,16 @@ table.games .num {
   .page {
     padding: 14px;
   }
+  .library > .toolbar:not(.small) > * {
+    flex: 1 1 40%;
+    max-width: none;
+  }
+  .library > .toolbar:not(.small) > input {
+    flex-basis: 100%;
+  }
+  .library .segmented button {
+    flex: 1;
+  }
   .topnav {
     gap: 14px;
     padding: 10px 14px;
@@ -446,10 +489,14 @@ table.games .num {
   .hero-text {
     padding: 30px 16px 12px;
   }
-  table.games th:nth-child(4),
-  table.games td:nth-child(4),
-  table.games th:nth-child(5),
-  table.games td:nth-child(5) {
+  table.games {
+    font-size: 0.85rem;
+  }
+  table.games th,
+  table.games td {
+    padding: 8px 5px;
+  }
+  table.games .wide {
     display: none;
   }
 }
@@ -483,6 +530,43 @@ table.games .num {
 }
 .spin-filters select {
   max-width: 320px;
+}
+.filters-toggle {
+  margin-left: auto;
+}
+.no-time {
+  margin: -4px 0 0;
+}
+.text-button {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.text-button.small {
+  font-size: 0.85rem;
+}
+.active-filters {
+  align-items: center;
+  margin: 0;
+}
+.more-filters {
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 600px) {
+  .spin-panel > .spin-filters {
+    gap: 10px;
+  }
+  .spin-panel > .spin-filters > * {
+    flex: 1 1 40%;
+    max-width: none;
+  }
 }
 .tag-picker {
   display: grid;

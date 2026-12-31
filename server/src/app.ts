@@ -36,13 +36,14 @@ import { parsePeriod, wrapped, wrappedPeriods } from "./wrapped.js";
 import { MIN_RANKED, rankedCount, TasteError } from "./taste.js";
 import { clearTier, isTier, listTiers, setTier, tierOf, TIERS } from "./tiers.js";
 import { AchievementsError, AchievementStore } from "./achievements.js";
+import { COOP_TYPES, type CoopType } from "./igdb.js";
 import { jobStates } from "./sync/scheduler.js";
 import { bearerMatches, makeAccessGuard } from "./auth.js";
 import { parseCollections } from "./steam/collections.js";
 import type { JWTVerifyGetKey } from "jose";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 
 /** Routes that skip Cloudflare Access: the health check, and the import (it has its own token). */
 const ACCESS_EXEMPT = ["/api/health", "/api/collections/import"];
@@ -100,6 +101,7 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
     version: VERSION,
     steamConfigured: Boolean(config.steamApiKey && config.steamId),
     importEnabled: Boolean(config.syncToken),
+    igdbConfigured: Boolean(config.igdbClientId && config.igdbClientSecret),
     authMode: config.authMode,
   }));
 
@@ -223,6 +225,11 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       .map(Number)
       .filter((n) => Number.isInteger(n) && n > 0)
       .slice(0, 20);
+    /** A whole number in range, else undefined. */
+    const whole = (v: unknown, min: number, max: number) => {
+      const n = typeof v === "string" && v ? Number(v) : v;
+      return Number.isInteger(n) && (n as number) >= min && (n as number) <= max ? (n as number) : undefined;
+    };
     return {
       tags,
       tagMode: raw.tagMode === "all" ? "all" : "any",
@@ -230,6 +237,10 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       includeHidden: flag(raw.includeHidden),
       excludeVr: flag(raw.excludeVr),
       deck: DECK_FILTERS.includes(raw.deck as DeckFilter) ? (raw.deck as DeckFilter) : undefined,
+      maxHours: whole(raw.maxHours, 1, 1000),
+      unknownTime: flag(raw.unknownTime),
+      coop: raw.coop === "any" || COOP_TYPES.includes(raw.coop as CoopType) ? (raw.coop as CoopType | "any") : undefined,
+      players: whole(raw.players, 2, 100),
       seed: typeof raw.seed === "string" && raw.seed.trim() ? raw.seed.slice(0, 200) : undefined,
       taste: flag(raw.taste),
       shot: flag(raw.shot),
@@ -281,6 +292,9 @@ export async function buildApp(config: Config, db: Db, opts: AppOptions = {}): P
       count: pool.games.length,
       tags,
       skippedExclusions: pool.skippedExclusions,
+      noTime: pool.noTime,
+      /** Whether there is IGDB data to filter by. */
+      igdb: db.prepare("SELECT 1 FROM igdb WHERE igdb_id IS NOT NULL LIMIT 1").get() !== undefined,
       taste: { ranked: rankedCount(db, steamId), minimum: MIN_RANKED },
     };
   });

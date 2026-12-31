@@ -20,6 +20,9 @@ export interface Config {
   cfAccessAud: string;
   /** Local hour (container TZ) of the nightly sync and backup. */
   syncHour: number;
+  /** Twitch application credentials for IGDB (time to beat, co-op details). Off when either is empty. */
+  igdbClientId: string;
+  igdbClientSecret: string;
   /** Where nightly database snapshots go. */
   backupDir: string;
   /** Snapshots to keep. */
@@ -63,6 +66,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authMode,
     cfAccessTeamDomain: (env.CF_ACCESS_TEAM_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/+$/, ""),
     cfAccessAud: (env.CF_ACCESS_AUD ?? "").trim(),
+    igdbClientId: (env.IGDB_CLIENT_ID ?? "").trim(),
+    igdbClientSecret: (env.IGDB_CLIENT_SECRET ?? "").trim(),
     syncHour: intSetting(env, "SYNC_HOUR", 4, 0, 23),
     backupDir: path.resolve(env.BACKUP_DIR?.trim() || path.join(dataDir, "backups")),
     backupKeep: intSetting(env, "BACKUP_KEEP", 7, 1, 365),

@@ -218,3 +218,16 @@ Checks:
 
 - The tier list gains D between C and F: tier rows, game pages, quick rank, the share image, Wrapped and the Stats tier mix (a sixth step on the blue scale).
 - D scores −1.25 for "lean on my tier list", between C (−0.5) and F (−2). Tag affinities shift slightly only as games are moved into D.
+
+## v1.2: time to beat and co-op
+
+**Status:** built (v1.2.0, schema 9: one new table, `igdb`, and store data marked for a refetch to get user reviews; nothing else changes).
+
+- New optional settings `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` (a Twitch application). Without them the `igdb` job is skipped and nothing else changes. Treat the secret like `STEAM_API_KEY`.
+- **New background job, `igdb`:** runs after store-items in every sync. The first run looks up the whole library in about 10 seconds; after that only new games and ones a month old.
+- Game pages show times and co-op. The spin panel has time, co-op and group size filters.
+- The first sync refetches store data for the whole library (about 40 seconds) for the user reviews. Until then the Reviews column is empty; nothing else goes blank.
+- The library sorts by time to beat and user reviews, filters by time, co-op, Deck and several tags, and has a "Spin from these" button. Library links now use `?tags=` instead of `?tag=`, so an old bookmark to one tag opens unfiltered. The spin panel is one row plus a Filters section, and remembers its filters in the browser.
+- Going back to v1.1 needs the pre-upgrade database snapshot: older builds refuse a newer schema.
+
+**Check after deploy:** health shows 1.2.0 and `igdbConfigured: true`; the `igdb` job finishes with about 1,650 matched and no `last_error`; `/api/pool?maxHours=10` returns fewer games than `/api/pool`; logs show neither the secret nor a token.

@@ -5,6 +5,7 @@ export interface Health {
   version: string;
   steamConfigured: boolean;
   importEnabled: boolean;
+  igdbConfigured: boolean;
   authMode: string;
 }
 
@@ -33,10 +34,18 @@ export interface SyncStatus {
     owned: number;
     storeItems: { done: number; total: number };
     storeDetails: { done: number; total: number };
+    igdb: { done: number; total: number };
     tags: number;
   };
   images: { images: number; bytes: number; maxBytes: number };
   snapshots?: { days: number; since: string | null; playLogDays: number };
+}
+
+/** Steam user reviews. */
+export interface Reviews {
+  percent: number;
+  count: number;
+  label: string | null;
 }
 
 export interface LibraryGame {
@@ -46,6 +55,12 @@ export interface LibraryGame {
   playtime: number;
   lastPlayed: number | null;
   release: number | null;
+  /** Time to beat: normal, else rushed. */
+  time: { seconds: number; submissions: number } | null;
+  reviews: Reviews | null;
+  coop: Coop | null;
+  /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
+  deck: number | null;
   tags: number[];
   img: { capsule: string | null; header: string | null };
 }
@@ -61,6 +76,26 @@ export interface Library {
   games: LibraryGame[];
   collections: LibraryCollection[];
   tags: Record<string, string>;
+}
+
+/** IGDB's average times, in seconds. */
+export interface GameTime {
+  rushed: number | null;
+  normal: number | null;
+  complete: number | null;
+  submissions: number;
+}
+
+export type CoopType = "online" | "local" | "lan";
+
+export interface Coop {
+  /** Empty: co-op of an unknown kind. */
+  types: CoopType[];
+  onlineMax: number | null;
+  localMax: number | null;
+  campaign: boolean;
+  dropIn: boolean;
+  splitScreen: boolean;
 }
 
 export interface GameDetail {
@@ -84,6 +119,9 @@ export interface GameDetail {
   /** Steam Deck rating: 3 Verified, 2 Playable, 1 Unsupported, 0 or null unknown. */
   deckCompat: number | null;
   img: { capsule: string | null; header: string | null; hero: string | null };
+  time: GameTime | null;
+  coop: Coop | null;
+  reviews: Reviews | null;
   storeLoaded: boolean;
   tier: Tier | null;
 }
@@ -130,6 +168,10 @@ export interface PoolInfo {
   count: number;
   tags: { id: number; name: string; count: number }[];
   skippedExclusions: string[];
+  /** With a time limit: games matching everything else that have no time to beat. */
+  noTime: number;
+  /** Whether there is IGDB data to filter by. */
+  igdb: boolean;
   /** Ranked games, and how many a taste-weighted spin needs. */
   taste?: { ranked: number; minimum: number };
 }
@@ -186,6 +228,10 @@ export interface SpinFilters {
   includeHidden?: boolean;
   excludeVr?: boolean;
   deck?: DeckFilter;
+  maxHours?: number;
+  unknownTime?: boolean;
+  coop?: CoopType | "any";
+  players?: number;
   seed?: string;
   taste?: boolean;
   /** Played 1–3 hours, untouched for a year: the "give it another shot" pool. */

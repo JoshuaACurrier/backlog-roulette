@@ -102,7 +102,7 @@ test("migration 7 reads Deck ratings already stored and marks store data without
     500,
   );
   db.prepare("INSERT INTO apps (appid, name) VALUES (3, 'Never fetched')").run();
-  db.exec("ALTER TABLE apps DROP COLUMN deck_compat; DROP TABLE daily_stats; DROP TABLE play_log; PRAGMA user_version = 6;");
+  db.exec("ALTER TABLE apps DROP COLUMN deck_compat; DROP TABLE daily_stats; DROP TABLE play_log; DROP TABLE igdb; PRAGMA user_version = 6;");
   db.close();
 
   db = openDb(file);
@@ -112,9 +112,25 @@ test("migration 7 reads Deck ratings already stored and marks store data without
     rows.map((r) => ({ ...r })),
     [
       { appid: 1, deck_compat: null, items_fetched_at: 1 },
-      { appid: 2, deck_compat: 2, items_fetched_at: 500 },
+      { appid: 2, deck_compat: 2, items_fetched_at: 1 }, // by migration 9: no reviews yet
       { appid: 3, deck_compat: null, items_fetched_at: null },
     ],
   );
+  db.close();
+});
+
+test("migration 9 marks store data without reviews for a refetch, and nothing else", () => {
+  const file = tempDbFile();
+  let db = openDb(file);
+  const add = db.prepare("INSERT INTO apps (appid, name, items_json, items_fetched_at) VALUES (?, 'x', ?, ?)");
+  add.run(1, JSON.stringify({ appid: 1 }), 500);
+  add.run(2, JSON.stringify({ appid: 2, reviews: { summary_filtered: { review_count: 1 } } }), 500);
+  add.run(3, null, 500); // delisted
+  add.run(4, null, null);
+  db.exec("PRAGMA user_version = 8;");
+  db.close();
+  db = openDb(file);
+  const rows = db.prepare("SELECT items_fetched_at AS t FROM apps ORDER BY appid").all() as { t: number | null }[];
+  assert.deepEqual(rows.map((r) => r.t), [1, 500, 500, null]);
   db.close();
 });

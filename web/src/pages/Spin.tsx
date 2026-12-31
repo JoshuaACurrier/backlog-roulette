@@ -11,21 +11,38 @@ import {
   type SpinGame,
   type SpinResult,
   type SpinStyle,
-  type DeckFilter,
   type Bracket,
   type BracketGame,
   DECK_LABELS,
 } from "../api";
-import { chime, confetti, CONFETTI_KEY, prefOn, reducedMotion, SOUND_KEY, thunk, tick, unlockAudio, watchStrip } from "../fx";
-import { Link, useQueryState } from "../router";
+import { chime, confetti, CONFETTI_KEY, reducedMotion, SOUND_KEY, thunk, tick, unlockAudio, watchStrip } from "../fx";
+import { quickFacts } from "../facts";
+import {
+  ActiveFilters,
+  CoopSelects,
+  deckLabel,
+  DeckSelect,
+  FiltersButton,
+  MoreFilters,
+  NoTimeLine,
+  readFilters,
+  tagChips,
+  TimeSelect,
+  usePref,
+  useRememberedQuery,
+} from "../filters";
+import { Link } from "../router";
 import { SetupNotices } from "../SetupNotices";
 
-const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0", deck: "", taste: "0" };
+const DEFAULTS = { tags: "", mode: "any", col: "", hidden: "0", vr: "0", deck: "", taste: "0", hours: "", notime: "0", coop: "", players: "" };
 /** "Exclude VR" and the Deck filter stick between visits: they're about the hardware at hand. */
 const VR_KEY = "br.excludeVr";
 const DECK_KEY = "br.deck";
 const STYLE_KEY = "br.spinStyle";
 const TASTE_KEY = "br.taste";
+const MORE_KEY = "br.filtersOpen";
+/** The other filters, remembered together. */
+const REMEMBER = { key: "br.filters", names: ["tags", "mode", "col", "hidden", "hours", "notime", "coop", "players"] };
 const CARD = 150;
 const GAP = 12;
 const STEP = CARD + GAP;
@@ -48,35 +65,22 @@ function celebrate(near?: Element | null) {
   confetti(near);
 }
 
-function usePref(key: string): [boolean, (on: boolean) => void] {
-  const [on, setOn] = useState(() => prefOn(key));
-  return [
-    on,
-    (v: boolean) => {
-      localStorage.setItem(key, v ? "1" : "0");
-      setOn(v);
-    },
-  ];
-}
-
 /** The collection select's value for the "give it another shot" pool (see /stats). */
 const SHOT_COL = "_shot";
 
 export function SpinPage() {
-  const [q, setQ] = useQueryState({ ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "", taste: localStorage.getItem(TASTE_KEY) ?? "0" });
-  const filters: SpinFilters = useMemo(
-    () => ({
-      tags: q.tags ? q.tags.split(",").map(Number).filter(Boolean) : [],
-      tagMode: q.mode === "all" ? "all" : "any",
-      collection: q.col && q.col !== SHOT_COL ? q.col : undefined,
-      shot: q.col === SHOT_COL,
-      includeHidden: q.hidden === "1",
-      excludeVr: q.vr === "1",
-      deck: q.deck === "verified" || q.deck === "playable" ? (q.deck as DeckFilter) : undefined,
-      taste: q.taste === "1",
-    }),
-    [q.tags, q.mode, q.col, q.hidden, q.vr, q.deck, q.taste],
+  const [q, setQ] = useRememberedQuery(
+    { ...DEFAULTS, vr: localStorage.getItem(VR_KEY) ?? "0", deck: localStorage.getItem(DECK_KEY) ?? "", taste: localStorage.getItem(TASTE_KEY) ?? "0" },
+    REMEMBER,
   );
+  const filters: SpinFilters = {
+    ...readFilters(q),
+    collection: q.col && q.col !== SHOT_COL ? q.col : undefined,
+    shot: q.col === SHOT_COL,
+    includeHidden: q.hidden === "1",
+    excludeVr: q.vr === "1",
+    taste: q.taste === "1",
+  };
   const [seed, setSeed] = useState("");
   const [style, setStyleState] = useState<Mode>(() => MODES.find((m) => m.id === localStorage.getItem(STYLE_KEY))?.id ?? "strip");
   const setStyle = (v: Mode) => {
@@ -88,7 +92,7 @@ export function SpinPage() {
 
   const [pool, setPool] = useState<PoolInfo | null>(null);
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
-  const [tagSearch, setTagSearch] = useState("");
+  const [showMore, setShowMore] = usePref(MORE_KEY, false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [result, setResult] = useState<SpinResult | null>(null);
   const [bracket, setBracket] = useState<Bracket | null>(null);
@@ -107,23 +111,30 @@ export function SpinPage() {
     ...(filters.excludeVr ? { excludeVr: "1" } : {}),
     ...(filters.deck ? { deck: filters.deck } : {}),
     ...(filters.shot ? { shot: "1" } : {}),
+    ...(filters.maxHours ? { maxHours: String(filters.maxHours), ...(filters.unknownTime ? { unknownTime: "1" } : {}) } : {}),
+    ...(filters.coop ? { coop: filters.coop, ...(filters.players ? { players: String(filters.players) } : {}) } : {}),
   }).toString();
-  const refreshPool = () => getJson<PoolInfo>(`/api/pool?${poolQuery}`).then(setPool, (e: Error) => setError(e.message));
+  /** The newest pool request: an older one that answers late is dropped. */
+  const latestPool = useRef(0);
+  const refreshPool = () => {
+    const n = ++latestPool.current;
+    return getJson<PoolInfo>(`/api/pool?${poolQuery}`).then(
+      (p) => void (n === latestPool.current && setPool(p)),
+      (e: Error) => setError(e.message),
+    );
+  };
   useEffect(() => {
     void refreshPool();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [poolQuery]);
 
-  const selected = new Set(filters.tags);
-  const toggleTag = (id: number) => {
-    const next = selected.has(id) ? filters.tags!.filter((t) => t !== id) : [...filters.tags!, id];
-    setQ({ tags: next.join(",") });
-  };
-  const tagNames = new Map(pool?.tags.map((t) => [t.id, t.name]) ?? []);
-  const shownTags = (pool?.tags ?? [])
-    .filter((t) => !selected.has(t.id) && (!tagSearch || t.name.toLowerCase().includes(tagSearch.toLowerCase())))
-    .slice(0, tagSearch ? 60 : 24);
+  // A remembered collection may since have been deleted in Steam.
+  useEffect(() => {
+    if (q.col && q.col !== SHOT_COL && collections.length && !collections.some((c) => c.id === q.col)) setQ({ col: "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collections, q.col]);
 
+  const tagNames = new Map(pool?.tags.map((t) => [t.id, t.name]) ?? []);
   const doSpin = async (phrase = seed) => {
     setError(null);
     setNotice(null);
@@ -202,6 +213,37 @@ export function SpinPage() {
 
   const busy = phase === "spinning" || phase === "bracket";
   const tasteLocked = !!pool?.taste && pool.taste.ranked < pool.taste.minimum;
+  const tasteOn = !!filters.taste && !tasteLocked;
+
+  // These three stick between visits.
+  const setVr = (on: boolean) => {
+    localStorage.setItem(VR_KEY, on ? "1" : "0");
+    setQ({ vr: on ? "1" : "0" });
+  };
+  const setDeck = (v: string) => {
+    localStorage.setItem(DECK_KEY, v);
+    setQ({ deck: v });
+  };
+  const setTaste = (on: boolean) => {
+    localStorage.setItem(TASTE_KEY, on ? "1" : "0");
+    setQ({ taste: on ? "1" : "0" });
+  };
+  /** What's switched on inside "Filters", shown as chips so it's never out of sight. */
+  const active = [
+    ...(filters.deck ? [{ key: "deck", label: deckLabel(filters.deck), remove: () => setDeck("") }] : []),
+    ...(filters.excludeVr ? [{ key: "vr", label: "No VR", remove: () => setVr(false) }] : []),
+    ...(filters.includeHidden ? [{ key: "hidden", label: "Hidden included", remove: () => setQ({ hidden: "0" }) }] : []),
+    ...(tasteOn ? [{ key: "taste", label: "Leaning on tier list", remove: () => setTaste(false) }] : []),
+    ...tagChips(q, setQ, (id) => tagNames.get(id)),
+  ];
+  const moreCount = active.length;
+  const anyFilter = moreCount > 0 || !!q.col || !!filters.maxHours || !!filters.coop;
+  const clearFilters = () => {
+    localStorage.setItem(VR_KEY, "0");
+    localStorage.setItem(DECK_KEY, "");
+    localStorage.setItem(TASTE_KEY, "0");
+    setQ({ ...DEFAULTS });
+  };
   return (
     <div className="spin-page">
       <SetupNotices where="spin" />
@@ -218,83 +260,34 @@ export function SpinPage() {
                 </option>
               ))}
           </select>
-          <label>
-            <input type="checkbox" checked={filters.includeHidden} onChange={(e) => setQ({ hidden: e.target.checked ? "1" : "0" })} disabled={busy} />{" "}
-            Include hidden
-          </label>
-          <label title="Leaves out games that need a headset. Games where VR is optional stay in.">
-            <input
-              type="checkbox"
-              checked={filters.excludeVr}
-              onChange={(e) => {
-                localStorage.setItem(VR_KEY, e.target.checked ? "1" : "0");
-                setQ({ vr: e.target.checked ? "1" : "0" });
-              }}
-              disabled={busy}
-            />{" "}
-            Exclude VR
-          </label>
-          <select
-            value={filters.deck ?? ""}
-            onChange={(e) => {
-              localStorage.setItem(DECK_KEY, e.target.value);
-              setQ({ deck: e.target.value });
-            }}
-            aria-label="Steam Deck"
-            disabled={busy}
-            title="Steam's Deck rating. Games Steam hasn't rated are left out when this is on."
-          >
-            <option value="">Any Steam Deck rating</option>
-            <option value="verified">Deck Verified only</option>
-            <option value="playable">Deck Verified or Playable</option>
-          </select>
-          <label
-            title={
-              tasteLocked
-                ? `Rank at least ${pool!.taste!.minimum} games in the tier list first (${pool!.taste!.ranked} so far)`
-                : "Favours games that share tags with the ones you rank high, and plays down ones like your F tier. It leans, it doesn't decide."
-            }
-          >
-            <input
-              type="checkbox"
-              checked={filters.taste && !tasteLocked}
-              onChange={(e) => {
-                localStorage.setItem(TASTE_KEY, e.target.checked ? "1" : "0");
-                setQ({ taste: e.target.checked ? "1" : "0" });
-              }}
-              disabled={busy || tasteLocked}
-            />{" "}
-            Lean on my tier list
-          </label>
+          {(pool?.igdb || filters.maxHours) && <TimeSelect q={q} setQ={setQ} disabled={busy} />}
+          <CoopSelects q={q} setQ={setQ} disabled={busy} counts={!!pool?.igdb} />
+          <FiltersButton open={showMore} setOpen={setShowMore} count={moreCount} />
         </div>
 
-        <div className="tag-picker">
-          <div className="chips">
-            {filters.tags!.map((id) => (
-              <button key={id} className="chip on" onClick={() => toggleTag(id)} disabled={busy}>
-                {tagNames.get(id) ?? `Tag ${id}`} ×
-              </button>
-            ))}
-            {filters.tags!.length > 1 && (
-              <div className="segmented small" role="group" aria-label="Tag match">
-                <button className={filters.tagMode === "any" ? "on" : ""} onClick={() => setQ({ mode: "any" })}>
-                  Any of these
-                </button>
-                <button className={filters.tagMode === "all" ? "on" : ""} onClick={() => setQ({ mode: "all" })}>
-                  All of these
-                </button>
-              </div>
-            )}
-          </div>
-          <input type="search" placeholder="Find a tag" value={tagSearch} onChange={(e) => setTagSearch(e.target.value)} aria-label="Find a tag" />
-          <div className="chips">
-            {shownTags.map((t) => (
-              <button key={t.id} className="chip" onClick={() => toggleTag(t.id)} disabled={busy}>
-                {t.name} <span className="muted">{t.count}</span>
-              </button>
-            ))}
-          </div>
-        </div>
+        <NoTimeLine q={q} setQ={setQ} disabled={busy} count={pool?.noTime ?? 0} />
+        {anyFilter && <ActiveFilters q={q} setQ={setQ} disabled={busy} chips={active} onClear={clearFilters} />}
+        {showMore && (
+          <MoreFilters q={q} setQ={setQ} disabled={busy} tags={pool?.tags ?? []}>
+            <DeckSelect value={filters.deck ?? ""} onChange={setDeck} disabled={busy} />
+            <label title="Leaves out games that need a headset. Games where VR is optional stay in.">
+              <input type="checkbox" checked={filters.excludeVr} onChange={(e) => setVr(e.target.checked)} disabled={busy} /> Exclude VR
+            </label>
+            <label>
+              <input type="checkbox" checked={filters.includeHidden} onChange={(e) => setQ({ hidden: e.target.checked ? "1" : "0" })} disabled={busy} />{" "}
+              Include hidden
+            </label>
+            <label
+              title={
+                tasteLocked
+                  ? `Rank at least ${pool!.taste!.minimum} games in the tier list first (${pool!.taste!.ranked} so far)`
+                  : "Favours games that share tags with the ones you rank high, and plays down ones like your F tier. It leans, it doesn't decide."
+              }
+            >
+              <input type="checkbox" checked={tasteOn} onChange={(e) => setTaste(e.target.checked)} disabled={busy || tasteLocked} /> Lean on my tier list
+            </label>
+          </MoreFilters>
+        )}
 
         <div className="spin-go">
           <input
@@ -668,6 +661,7 @@ function Reveal({ result, detail, onChoose }: { result: SpinResult; detail: Game
       </Link>
       <div className="reveal-body">
         {detail?.shortDescription && <p className="lead">{detail.shortDescription}</p>}
+        {detail && quickFacts(detail) && <p className="quick-facts">{quickFacts(detail)}</p>}
         {detail && detail.tags.length > 0 && (
           <div className="chips">
             {detail.tags.slice(0, 8).map((t) => (
