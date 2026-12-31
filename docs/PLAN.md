@@ -221,7 +221,7 @@ Checks:
 
 ## v1.2: time to beat and co-op
 
-**Status:** built (v1.2.0, schema 9: one new table, `igdb`, and store data marked for a refetch to get user reviews; nothing else changes).
+**Status:** released and deployed 31 December 2026 (v1.2.0, schema 9: one new table, `igdb`, and store data marked for a refetch to get user reviews; nothing else changes).
 
 - New optional settings `IGDB_CLIENT_ID` and `IGDB_CLIENT_SECRET` (a Twitch application). Without them the `igdb` job is skipped and nothing else changes. Treat the secret like `STEAM_API_KEY`.
 - **New background job, `igdb`:** runs after store-items in every sync. The first run looks up the whole library in about 10 seconds; after that only new games and ones a month old.
