@@ -2374,3 +2374,98 @@ figure.viz {
     width: 110px;
   }
 }
+
+/* --- Friends' pages and the admin page --- */
+
+.topnav .whose {
+  padding: 5px 8px;
+  max-width: 170px;
+}
+.whose-note {
+  margin: 0 0 16px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.whose-note.admin {
+  border-color: var(--accent);
+}
+.tiers-page.view-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+.tiers-page.view-only .tier-card {
+  cursor: pointer;
+}
+.field .label {
+  width: 110px;
+}
+.field input[type="text"],
+.field input[type="email"] {
+  flex: 0 1 240px;
+  min-width: 0;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+}
+.field input.wide {
+  flex: 1 1 260px;
+}
+.status-page .field .secondary {
+  margin-top: 0;
+}
+.people {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.people > li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.people > li:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.people form {
+  margin-top: 14px;
+}
+.person-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+}
+.person-actions {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.secondary.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.steps code {
+  overflow-wrap: anywhere;
+}
+.file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.file-button:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.topnav a {
+  white-space: nowrap;
+}

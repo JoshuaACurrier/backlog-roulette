@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { getJson, type CollectionSummary, type Health, type JobState, type SyncStatus } from "../api";
 import { Link } from "../router";
+import { apiPath, session } from "../session";
 
 const JOB_LABELS: Record<string, string> = {
   owned: "Owned games",
   tags: "Tag names",
   "store-items": "Store data",
   igdb: "Time to beat and co-op (IGDB)",
+  achievements: "Achievements",
   images: "Artwork cache",
+  "private-games": "Private games check",
   "store-details": "Store pages",
   backup: "Backup",
 };
@@ -67,7 +70,7 @@ export function StatusPage() {
   }, [refresh]);
 
   const syncNow = async () => {
-    const res = await fetch("/api/sync", { method: "POST" });
+    const res = await fetch(apiPath("/api/sync"), { method: "POST" });
     const body = (await res.json().catch(() => ({}))) as { error?: string };
     setSyncMessage(res.status === 202 ? "Sync started." : res.status === 409 ? "A sync is already running." : (body.error ?? `HTTP ${res.status}`));
     refresh();
@@ -77,8 +80,9 @@ export function StatusPage() {
     <div className="status-page">
       <section className="card">
         <h2>Server</h2>
+        {health && !session().me.admin && <p className="muted">Running, version {health.version}</p>}
         {error && <p className="bad">Can't reach the server: {error}</p>}
-        {health && (
+        {health && session().me.admin && (
           <ul className="status">
             <li className={health.steamConfigured ? "good" : "bad"}>
               Steam API {health.steamConfigured ? "configured" : "not configured (set STEAM_API_KEY and STEAM_ID)"}
@@ -143,7 +147,7 @@ export function StatusPage() {
       <section className="card">
         <h2>Collections</h2>
         {collections === null && <p>Loading…</p>}
-        {collections?.length === 0 && <p>None imported yet. Run the sync script on the PC where Steam is installed.</p>}
+        {collections?.length === 0 && <p>None yet. Add them on the <Link to="/settings">Settings page</Link>.</p>}
         {collections && collections.length > 0 && (
           <ul className="collections">
             {collections.map((c) => (

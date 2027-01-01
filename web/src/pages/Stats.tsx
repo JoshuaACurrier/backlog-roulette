@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { formatDate, formatPlaytime, getJson, imageUrl } from "../api";
 import { ChartCard, ColumnChart, DotPairs, LineChart, SegmentedBar, ShareRows, StatTile, type Series } from "../charts";
 import { Link } from "../router";
+import { canEdit } from "../session";
 
 type Outcome = "play" | "reroll" | "not_tonight" | "never" | "none";
 
@@ -162,7 +163,7 @@ function AnotherShot({ report }: { report: StatsReport }) {
               : "No games played for one to three hours and left alone for a year. Nothing to revisit."}
           </p>
         </div>
-        {count > 0 && (
+        {count > 0 && canEdit() && (
           <Link to="/spin?col=_shot" className="button">
             Spin from these
           </Link>
@@ -244,7 +245,7 @@ function FollowThrough({ report }: { report: StatsReport }) {
     >
       {f.picks === 0 ? (
         <p className="viz-empty">
-          No spins yet. <Link to="/spin">Spin the wheel</Link>.
+          No spins yet.{canEdit() && <> <Link to="/spin">Spin the wheel</Link>.</>}
         </p>
       ) : (
         <SegmentedBar parts={OUTCOMES.map((o) => ({ name: o.name, value: f.outcomes[o.id], color: o.color, ink: o.ink }))} />

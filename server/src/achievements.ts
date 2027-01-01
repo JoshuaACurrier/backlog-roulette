@@ -103,6 +103,22 @@ function view(appid: number, stored: Stored, fetchedAt: number, stale?: string):
 
 export class AchievementsError extends Error {}
 
+/** One store per account, so two requests for a game share a fetch. */
+export class AchievementStores {
+  private stores = new Map<string, AchievementStore>();
+
+  constructor(
+    private db: Db,
+    private apiKey: string,
+  ) {}
+
+  for(steamId: string): AchievementStore {
+    let store = this.stores.get(steamId);
+    if (!store) this.stores.set(steamId, (store = new AchievementStore(this.db, this.apiKey, steamId)));
+    return store;
+  }
+}
+
 /** The crawl gives up after this many games fail in a row (a private profile fails them all). */
 const CRAWL_MAX_FAILURES = 5;
 

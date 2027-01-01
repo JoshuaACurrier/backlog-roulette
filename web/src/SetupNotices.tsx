@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getJson, type CollectionSummary, type Health, type SyncStatus } from "./api";
 import { Link } from "./router";
+import { canEdit, session } from "./session";
 
 /**
  * Plain-language notes for a setup that isn't finished: no Steam key, a private profile,
@@ -14,10 +15,11 @@ interface Setup {
   collections: CollectionSummary[];
 }
 
-let cached: { at: number; p: Promise<Setup> } | null = null;
+let cached: { at: number; who: string; p: Promise<Setup> } | null = null;
 
 function loadSetup(): Promise<Setup> {
-  if (!cached || Date.now() - cached.at > 30_000) {
+  const who = session().person.username;
+  if (!cached || cached.who !== who || Date.now() - cached.at > 30_000) {
     const p = Promise.all([
       getJson<Health>("/api/health"),
       getJson<SyncStatus>("/api/sync/status").catch(() => null),
@@ -27,7 +29,7 @@ function loadSetup(): Promise<Setup> {
       ),
     ]).then(([health, status, collections]) => ({ health, status, collections }));
     p.catch(() => (cached = null));
-    cached = { at: Date.now(), p };
+    cached = { at: Date.now(), who, p };
   }
   return cached.p;
 }
@@ -82,9 +84,11 @@ export function setupNotes(s: Setup, where: "library" | "spin"): Note[] {
   if (where === "spin" && s.collections.length === 0) {
     notes.push({
       kind: "info",
-      text: s.health.importEnabled
-        ? "No Steam collections imported yet, so games you've filed as finished or hidden can still come up. Run the collections sync script on your Steam PC (see the README)."
-        : "Steam collections can't be imported yet, so games you've filed as finished or hidden can still come up. Set SYNC_TOKEN on the server, then run the collections sync script on your Steam PC (see the README).",
+      text: (
+        <>
+          No Steam collections yet, so games you've filed as finished or hidden can still come up. Add them on the <Link to="/settings">Settings page</Link>.
+        </>
+      ),
     });
   }
   return notes;
@@ -93,7 +97,7 @@ export function setupNotes(s: Setup, where: "library" | "spin"): Note[] {
 export function SetupNotices({ where }: { where: "library" | "spin" }) {
   const [setup, setSetup] = useState<Setup | null>(null);
   useEffect(() => {
-    loadSetup().then(setSetup, () => {});
+    if (canEdit()) loadSetup().then(setSetup, () => {});
   }, []);
   if (!setup) return null;
   const notes = setupNotes(setup, where);

@@ -131,7 +131,15 @@ Steam reports only lifetime totals, so history has to be recorded as it happens 
 
 ## Data model
 
-Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`, `tiers`, `achievements`, `daily_stats`, `play_log`), so a multi-user instance would be possible later, e.g. with Sign in through Steam. Today it's single-user (`STEAM_ID`).
+Shared store data lives in `apps`. Everything personal is keyed by SteamID64 (`owned_games`, `collections`, `picks`, `exclusions`, `settings`, `tiers`, `achievements`, `daily_stats`, `play_log`, `game_privacy`), and `users` says who has a page. `STEAM_ID` is the owner: the admin, and the account the API key belongs to.
+
+## Friends
+
+- **Routes:** everything personal is registered twice, under `/api/u/<username>` and under `/api` for the owner's page. One hook decides access: your own page and the admin's reach are full, and on anyone else's page only routes marked `friends` answer. A new route is closed to friends unless it says otherwise.
+- **Who's asking** is the `email` claim of the verified Access token, matched against `ADMIN_EMAIL`, then `users.email`. Anyone else gets 403. Without `ADMIN_EMAIL`, whoever gets through Access is the owner, as before v1.3, but only while there are no friends.
+- **Hidden games** (`server/src/privacy.ts`): friends' requests read through a second, read-only connection whose temporary views have the tables' own names and leave the hidden games out. The page queries are the same for everyone, so a new page can't forget to filter.
+- **Private games:** `GetOwnedGames` returns the key owner's private games with nothing to mark them, but `GetPlayerAchievements` answers 403 "Profile is not public" for those games alone, played or not. The `private-games` job asks about each of the owner's games weekly. Unchecked games and ones Steam can't answer for (HTTP 500) are hidden. Totals recorded by the daily snapshot aren't filtered.
+- **Syncing:** each job loops over everyone, the owner first. A friend's failure is kept on their row in `users` and doesn't alert. Adding or removing someone interrupts the running sync and starts a new one; the crawls pick up where they left off.
 
 ## Auth
 

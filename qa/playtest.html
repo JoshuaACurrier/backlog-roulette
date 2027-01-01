@@ -194,11 +194,11 @@ textarea:focus-visible { outline: none; border-color: var(--accent); }
 <div class="wrap">
   <header>
     <h1>Backlog <span>Roulette</span> QA</h1>
-    <p class="lede">Version 1.2 adds time to beat and co-op details from IGDB with spin filters for both, plus Steam user reviews and new library sorting. Mark each check <b>Works</b> or <b>Bug</b> and write what you saw. Notes and screenshots save as you go, and Claude reads them from here next session.</p>
+    <p class="lede">Version 1.3 gives friends their own page on the server, with a People page for you to set them up. Mark each check <b>Works</b> or <b>Bug</b> and write what you saw. Notes and screenshots save as you go, and Claude reads them from here next session.</p>
     <div class="stamp">
-      <span>Version <b>1.2.0</b></span>
-      <span>Branch <code>feature/v1.2-igdb</code></span>
-      <span>Database schema <b>9</b></span>
+      <span>Version <b>1.3.0</b></span>
+      <span>Branch <code>feature/v1.3-friends</code></span>
+      <span>Database schema <b>10</b></span>
     </div>
     <div class="status-bar">
       <span class="counter" id="count">0 / 0 checked</span>
@@ -214,8 +214,8 @@ textarea:focus-visible { outline: none; border-color: var(--accent); }
   <section class="part">
     <h2>How it works</h2>
     <div class="how">
-      <p><b>Steam</b> decides whether a game has co-op, and whether it's online, local or LAN. <b>IGDB</b> adds player counts, campaign, drop-in and split screen, plus the time to beat.</p>
-      <p>IGDB knows almost every game in the library, but only about half have a time, and most of those come from fewer than five people. The game page calls those rough estimates.</p>
+      <p>Everyone has a page at <code>/their-name/</code>. <b>You</b> can open and change every page. <b>Friends</b> can change their own, and only look at the library, tier list, stats and Wrapped on other people's.</p>
+      <p>Friends don't see games that are hidden or private in Steam, or that you hide on the game's page. After you add the first friend, the server takes about half an hour to ask Steam which of your games are private. Each game stays hidden from friends until it has been checked.</p>
     </div>
   </section>
 
@@ -226,12 +226,12 @@ textarea:focus-visible { outline: none; border-color: var(--accent); }
       <summary><span class="who">PC</span>Start the local copy</summary>
       <div class="step-body">
         <ol>
-          <li>Open a terminal in the <code>backlog-roulette</code> folder, on the <code>feature/v1.2-igdb</code> branch.</li>
+          <li>Open a terminal in the <code>backlog-roulette</code> folder, on the <code>feature/v1.3-friends</code> branch.</li>
           <li>Run <code>npm run build</code>, then <code>npm start</code>.</li>
           <li>Open <code>http://localhost:8080</code>.</li>
-          <li>Wait about a minute, then open <b>Status</b>. The filters are ready when <b>Looked up on IGDB</b> reaches 100%.</li>
+          <li>Open <b>People</b> in the menu.</li>
         </ol>
-        <p>The local copy starts empty: no tier list, history or Steam collections. So finished and hidden games can come up here, and that isn't a bug. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</p>
+        <p>The local copy has no login, so you're always the admin there: use it for the People page and the look of things. What a friend can and can't do needs the real login, so check that on the home server after the deploy. Press <kbd>Ctrl</kbd>+<kbd>C</kbd> in the terminal to stop it.</p>
       </div>
     </details>
   </section>
@@ -240,7 +240,6 @@ textarea:focus-visible { outline: none; border-color: var(--accent); }
 
   <p class="foot">
     Paste a screenshot straight into a notes box (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, then <kbd>Ctrl</kbd>+<kbd>V</kbd>), or use Attach screenshot.
-    If something breaks badly, the game's log is <code>pd.log</code> next to the exe when started with <code>--log</code>: paste the last lines into the notes.
   </p>
 </div>
 
@@ -248,188 +247,120 @@ textarea:focus-visible { outline: none; border-color: var(--accent); }
 <input type="file" id="filepick" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
 
 <script>
-const BUILD = "backlog-roulette-2026-12-31";
+const BUILD = "backlog-roulette-v1.3";
 const GROUPS = [
   {
-    "name": "First sync",
-    "note": "Does the new data arrive?",
+    "name": "Setting someone up",
+    "note": "Local copy or home server.",
     "items": [
       {
-        "id": "sync",
-        "title": "IGDB lookup finishes",
-        "set": "Status page, about a minute after the first start",
-        "check": "The Server card says IGDB configured. Looked up on IGDB reaches 100%, and Time to beat and co-op (IGDB) says ok.",
-        "why": "New background job. It took 10 seconds for 1,690 games in Claude's run."
+        "id": "rename",
+        "title": "Rename your own page",
+        "set": "People, Edit next to Owner",
+        "check": "The address becomes /your-name/ and the menu shows your name.",
+        "why": "New. Your page starts out as /owner/."
+      },
+      {
+        "id": "lookup",
+        "title": "Look up a friend",
+        "set": "People. Try their profile address, and their custom name or 17-digit ID",
+        "check": "It finds the right account and says how many games are visible, or that Steam isn't sharing them.",
+        "why": "Claude tested the lookup with one real account whose games are private, not one that shares them."
+      },
+      {
+        "id": "add",
+        "title": "Add them",
+        "set": "Fill in the page name and email, then Add",
+        "check": "They appear in the list and in the menu's picker, and their games arrive within a minute or two.",
+        "why": "A real friend's library has never been synced. Claude used a made-up friend with copied games."
+      },
+      {
+        "id": "remove",
+        "title": "Remove someone",
+        "set": "Add a test person, then Remove",
+        "check": "It asks first, then the page is gone and yours is unchanged.",
+        "why": "Deletes everything stored about that person."
       }
     ]
   },
   {
-    "name": "Game pages",
-    "note": "Look in the panel on the right, under the playtime details.",
+    "name": "Your own page",
+    "note": "It should work as before.",
     "items": [
       {
-        "id": "time",
-        "title": "Time to beat looks believable",
-        "set": "Open three or four games you've finished",
-        "check": "Rushed, Normal and 100% are roughly what you'd expect, with the number of submissions underneath. Note any that are far off.",
-        "why": "The numbers are IGDB's. Only you can say whether they're good enough to be useful."
+        "id": "old-links",
+        "title": "Old addresses",
+        "set": "Open /library, /tiers or a bookmark from before",
+        "check": "You land on the same page under your name, with the same filters.",
+        "why": "Every address changed."
       },
       {
-        "id": "rough",
-        "title": "Rough estimates and missing times",
-        "set": "Open a few lesser-known games",
-        "check": "Fewer than five submissions shows Rough estimate. A game with no time says No estimate.",
-        "why": "This will be the most common case in your library."
+        "id": "same",
+        "title": "Nothing went missing",
+        "set": "Tier list, History, Settings, Stats",
+        "check": "Your rankings, spins and settings are all there.",
+        "why": "The data didn't move, but every request goes through new code."
       },
       {
-        "id": "coop",
-        "title": "Co-op details",
-        "set": "It Takes Two, Stardew Valley, and co-op games you know well",
-        "check": "It Takes Two shows Online (up to 2), Local (up to 2), Campaign and Split screen. Other games match what you know. Single-player games have no Co-op section.",
-        "why": "Combines two sources. Claude checked five games."
+        "id": "hide",
+        "title": "Hide a game from friends",
+        "set": "Any game's page, once you have a friend",
+        "check": "The line under the buttons changes, and the game appears under Hidden from friends in Settings.",
+        "why": "New switch. It overrides what Steam says."
       },
       {
-        "id": "links",
-        "title": "HowLongToBeat and Co-Optimus links",
-        "set": "The two links in the same panel, on a couple of games",
-        "check": "HowLongToBeat opens searching for the game. Find on Co-Optimus opens a DuckDuckGo search limited to that site, with the game near the top.",
-        "why": "Untested. Both sites block automated requests, so Claude couldn't open them."
+        "id": "hidden-list",
+        "title": "Private games are found",
+        "set": "Settings, about half an hour after adding the first friend",
+        "check": "Hidden from friends lists the games you marked private in Steam.",
+        "why": "In a sample of 157 of your games, 6 were private. The full check hasn't been run."
       }
     ]
   },
   {
-    "name": "Spin filters",
-    "note": "Time and co-op sit in the top row. Everything else is behind the Filters button.",
+    "name": "As a friend",
+    "note": "Home server only, with a friend or a second email address.",
     "items": [
       {
-        "id": "panel",
-        "title": "Tidier filter panel",
-        "set": "Open Filters, switch on Exclude VR and pick two tags, then close it",
-        "check": "The button counts what is on. Each one shows as a chip you can click to remove, and Clear all resets every filter, including time and co-op.",
-        "why": "Rebuilt after your note that the panel was too long."
+        "id": "signin",
+        "title": "They can sign in",
+        "set": "Their email is on the People page and in the Cloudflare Access policy",
+        "check": "They land on their own page.",
+        "why": "Claude tested with made-up logins. The real Cloudflare login hasn't been tried."
       },
       {
-        "id": "remember",
-        "title": "Filters are remembered",
-        "set": "Set a time limit, co-op and a tag. Go to Library, then back to Spin from the menu. Then close the tab and open the app again",
-        "check": "The same filters are on both times, and the Filters section is open or closed as you left it. After Clear all, they stay cleared.",
-        "why": "You asked for this. It is kept per browser, so your phone and PC each have their own."
+        "id": "view-only",
+        "title": "Your page is view only",
+        "set": "Friend picks your name in the menu",
+        "check": "Library, Tier list, Stats and Wrapped open. There's no Spin, Settings or tier buttons.",
+        "why": "Tested by Claude; worth seeing for real."
       },
       {
-        "id": "hours",
-        "title": "Time limit",
-        "set": "Spin page, choose Up to 5 hours, then Up to 20 hours",
-        "check": "The pool count drops, and is bigger for 20 than for 5. The game you land on fits the limit.",
-        "why": "Uses the Normal time, or Rushed when there's no Normal."
+        "id": "no-private",
+        "title": "Your private games don't show",
+        "set": "Friend searches your library for a game you marked private",
+        "check": "It isn't there, or in your tier list, Stats or Wrapped.",
+        "why": "The most important one to check."
       },
       {
-        "id": "notime",
-        "title": "Include games with no time",
-        "set": "With a time limit on, click include them in the line underneath",
-        "check": "The pool grows by the number of games in that line. Clicking leave them out undoes it.",
-        "why": "Over half of the unplayed games have no time, so without this they'd disappear."
-      },
-      {
-        "id": "cooptype",
-        "title": "Co-op and group size",
-        "set": "Choose Online co-op, then 4 or more players. Spin a few times",
-        "check": "The group size menu appears once co-op is chosen. Every pick has online co-op for at least four.",
-        "why": "Games with an unknown player count are left out when a group size is set."
-      },
-      {
-        "id": "reveal",
-        "title": "The reveal line",
-        "set": "Spin until a game with a time or co-op comes up",
-        "check": "Under the description, a line such as About 15 h to beat · Co-op: Online (up to 2), Campaign.",
-        "why": "New, and not looked at in a browser yet."
-      },
-      {
-        "id": "modes",
-        "title": "Bracket, slot and history",
-        "set": "With a time limit and co-op on, play a bracket and a three-reel spin, then open History",
-        "check": "Both only offer matching games. History lists the filters, such as up to 20 h · online co-op for 4+.",
-        "why": "They share the same pool code, but were only tested automatically."
+        "id": "upload",
+        "title": "They add their collections",
+        "set": "Settings on their page, Upload collections file",
+        "check": "It says how many were added, and spins leave out finished games.",
+        "why": "The upload hasn't been tried with a real file in a browser."
       }
     ]
   },
   {
-    "name": "Library",
-    "note": "The Library page, in both Grid and Table view.",
-    "items": [
-      {
-        "id": "sort-time",
-        "title": "Sort by time to beat",
-        "set": "Library, Sort: Time to beat. Try Never played as well, and flip the arrow",
-        "check": "Shortest first, with games that have no time at the end whichever way the arrow points. A ~ marks rough estimates. Grid cards show the time under the name.",
-        "why": "New. Anything over 1,000 hours is treated as no time, because IGDB has some silly entries."
-      },
-      {
-        "id": "sort-reviews",
-        "title": "Sort by user reviews",
-        "set": "Library, Sort: User reviews. In Table view, click the column headings too",
-        "check": "Well-loved games with lots of reviews come first. Percentages match the Steam store. Hovering shows Steam's wording, such as Very Positive.",
-        "why": "New. Games with few reviews are ranked a little lower, so the order won't be strictly by percentage."
-      },
-      {
-        "id": "lib-filters",
-        "title": "Library filters",
-        "set": "Library, open Filters. Set a time limit, co-op, a Deck rating and two tags",
-        "check": "The list narrows each time. Every filter shows as a chip you can remove, and Clear all resets the filters but keeps your sort and view.",
-        "why": "New toolbar. The rules are the same as the Spin page's."
-      },
-      {
-        "id": "lib-remember",
-        "title": "Library remembers your setup",
-        "set": "Choose Table view, a sort and a filter. Go to Stats, then back to Library",
-        "check": "The same view, sort and filters are on. The search text is not remembered. Clicking a tag on a game page shows only that tag, in your usual view and sort.",
-        "why": "New. Kept per browser, separately from the Spin page."
-      },
-      {
-        "id": "spin-these",
-        "title": "Spin from these",
-        "set": "Filter the library, note the number on the button, then click it",
-        "check": "The Spin page opens with the same filters and the same number in the pool. The button is hidden while you search by text or show only played games.",
-        "why": "New. The number is lower than the list, because spins skip games you've played or finished."
-      },
-      {
-        "id": "lib-phone",
-        "title": "Library on a phone",
-        "set": "A narrow browser window",
-        "check": "The controls line up in pairs, nothing is cut off, and you can see games without much scrolling.",
-        "why": "The toolbar was rebuilt to take up less room."
-      }
-    ]
-  },
-  {
-    "name": "Already known, no need to report",
-    "note": "Mark these Works if they look as described, Bug if they're worse.",
-    "items": [
-      {
-        "id": "known-campaign",
-        "title": "Campaign missing on some co-op games",
-        "set": "Portal 2",
-        "check": "No Campaign tag, although it has a co-op campaign.",
-        "why": "IGDB has it wrong. The page only lists what IGDB says yes to, and never says No campaign."
-      },
-      {
-        "id": "known-count",
-        "title": "Odd or missing player counts",
-        "set": "Terraria shows up to 255",
-        "check": "Counts are the technical maximum, and some games have none.",
-        "why": "Taken from IGDB as they are."
-      }
-    ]
-  },
-  {
-    "name": "Look and feel",
-    "note": "Quick checks while you're there.",
+    "name": "Screen sizes and anything else",
+    "note": "",
     "items": [
       {
         "id": "phone",
-        "title": "Spin panel on a phone",
-        "set": "A narrow browser window, or your phone once this is deployed",
-        "check": "The menus and filter chips wrap neatly and nothing is cut off.",
-        "why": "The panel was rearranged. Claude checked it at phone size in a desktop browser only."
+        "title": "On a phone",
+        "set": "Any page",
+        "check": "The menu scrolls sideways and nothing is cut off.",
+        "why": "The menu gained a name picker and People."
       },
       {
         "id": "general",

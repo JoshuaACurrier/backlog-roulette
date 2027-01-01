@@ -4,7 +4,7 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 
 > **Status: v1.2.** A personal project that runs every day on a home server. Everything on the roadmap is built and deployed. The latest release is [v1.2.0](https://github.com/JoshuaACurrier/backlog-roulette/releases/tag/v1.2.0) (31 December 2026), which adds time to beat, co-op details and user reviews. Release notes are on the [releases page](https://github.com/JoshuaACurrier/backlog-roulette/releases).
 
-> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (103 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
+> **Vibe coded.** Almost all of the code, tests and docs were written by an AI coding agent ([Claude Code](https://claude.com/claude-code)), working from plain-language requests. The owner decided what to build, tried every feature in a browser and approved each release. Every change passed the type checker, the test suite (118 tests) and a real-library check before it shipped, but no human reviewed the code line by line. Read it before you trust it with anything that matters, and see [How it was built](#how-it-was-built).
 
 ## Features
 
@@ -30,6 +30,7 @@ A self-hosted Steam library browser and backlog randomizer. It knows your **Stea
 - **Wrapped.** A recap of a year or a month as a set of full-screen cards you tap or swipe through: games played, hours logged, the oldest game you played, achievements unlocked with the rarest one, the games you ranked, your spins, how the backlog moved, and your player type. It ends with a summary image to download or share. Steam keeps no history, so each card says what it's based on: hours per day exist only from the day the snapshot started, and achievements are fetched in the background for every game you played this year and last.
 - **Daily snapshot.** Each nightly sync records your library totals and the minutes each game gained that day, which feed the Stats page's trend charts. Steam only reports totals, so this history starts the day it's switched on.
 - **Clear setup messages** when something is missing: no Steam key, a private profile, the first sync still running, no collections imported yet.
+- **Pages for friends.** Give friends their own backlog on your server, at `/their-name/`. You add them on the People page by Steam ID, profile address or custom name; they use your Steam and IGDB keys, so they have nothing to set up beyond a public **Game details** setting. Everyone can look at each other's library, tier list, stats and Wrapped, and only the page's owner (and you) can change it. Games that are hidden or private in Steam, or that you hide yourself, stay out of friends' view.
 - **Self-hosted, single container, SQLite.** Nightly backups, optional failure alerts, and an optional [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) login.
 
 ## How it gets your data
@@ -81,11 +82,12 @@ All settings are environment variables; see [.env.example](.env.example).
 | Variable | Meaning |
 |---|---|
 | `STEAM_API_KEY` | Steam Web API key |
-| `STEAM_ID` | SteamID64 of the library owner |
+| `STEAM_ID` | SteamID64 of the owner (you), the account the API key belongs to |
 | `SYNC_TOKEN` | Secret the sync script sends; import is off when empty |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Optional: Twitch application credentials for IGDB. Without them there is no time to beat, and co-op shows only what Steam says |
 | `AUTH_MODE` | `none` (default) or `cloudflare-access` |
 | `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD` | Needed for `cloudflare-access` |
+| `ADMIN_EMAIL` | The address you sign in to Cloudflare Access with. Makes you the admin; needed before you can add friends |
 | `PORT`, `DATA_DIR` | Listen port (8080) and data folder (`./data`, `/data` in Docker) |
 | `HOST_PORT`, `BIND_ADDR` | Docker Compose only: host port (8080) and bind address (`127.0.0.1`) |
 | `TZ` | Container time zone for the nightly sync, e.g. `America/New_York` (default UTC) |
@@ -97,6 +99,20 @@ All settings are environment variables; see [.env.example](.env.example).
 | `NOTIFY_URL` | Optional: failure alerts are POSTed here as plain text (e.g. an ntfy topic URL). Treated as a secret, so it may carry a token such as ntfy `?auth=`; it is never logged |
 
 **Exposing it to the internet:** put it behind a login. With `AUTH_MODE=cloudflare-access`, the server checks the Cloudflare Access token on every request, so traffic that skips Access is refused. The exceptions are the health check and the collections import, which needs `SYNC_TOKEN`.
+
+## Adding friends
+
+Friends need the `cloudflare-access` login. With `AUTH_MODE=none` the server can't tell people apart, so everyone who reaches it can change every page.
+
+1. Set `ADMIN_EMAIL` to the address you sign in with, and restart.
+2. Open **People** in the menu. Your own page starts as `/owner/`; press Edit to rename it.
+3. Look up your friend's Steam account, then give them a page name and the email address they'll sign in with.
+4. Add the same address to your Cloudflare Access policy. The server can't do this for you.
+5. Their games arrive in about a minute, and store details over the next while. If Steam isn't sharing their games, they need to set **Game details** to **Public**.
+
+Friends add their Steam collections by uploading a file from their Settings page. The sync script is for the owner's collections.
+
+**Private games:** Steam's list of your own games includes ones you marked private. Once you have a friend on the server, it asks Steam about each of your games, about one a second, and friends see a game only after Steam has said it isn't private. Settings lists what's hidden, and each game's page has a switch. A game you make private later can stay visible for up to a week, so hide it on its page if it can't wait.
 
 ## Development
 
@@ -125,6 +141,7 @@ The project was built in milestones over a few sessions of conversation with Cla
 - **v1.0** Wrapped, and background achievement fetching for it. Released 18 December 2026.
 - **v1.1** A D tier between C and F
 - **v1.2** Time to beat and co-op details from IGDB, with spin filters for both; Steam user reviews; library sorting by time to beat and reviews; the same tidier, remembered filters on the library and spin pages, and "Spin from these". Released 31 December 2026.
+- **v1.3** Pages for friends, with a People page for the admin, view-only visits, and hidden and private games kept out of friends' view
 
 A second Claude Code session on the home server handled deployment. The owner approved each release in that session, and it took a data snapshot before every schema change, then checked health, logins and logs afterwards. v1.0 went out the same way: backup, rollback image, deploy, then every check passed. The plan the two sessions agreed is in [docs/PLAN.md](docs/PLAN.md), and the design notes are in [docs/DESIGN.md](docs/DESIGN.md).
 

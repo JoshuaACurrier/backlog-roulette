@@ -10,7 +10,7 @@ export type Db = DatabaseSync;
  * takes the database to version i + 1. Append new ones; never edit one that has shipped.
  *
  * Store data (apps) is shared; everything personal is keyed by SteamID64, so one server
- * can hold several people's libraries later without a schema change.
+ * holds several people's libraries.
  */
 const MIGRATIONS: string[] = [
   // 1: initial schema. IF NOT EXISTS because v0.1 databases have these tables at version 0.
@@ -186,6 +186,28 @@ CREATE TABLE igdb (
   `
 UPDATE apps SET items_fetched_at = 1
   WHERE items_fetched_at IS NOT NULL AND items_json IS NOT NULL AND json_extract(items_json, '$.reviews') IS NULL;
+`,
+  // 10: friends. users: who has a page (the owner's row is added at startup). game_privacy: games
+  // friends don't see; source is steam (it said so), unknown (it couldn't say) or manual.
+  `
+CREATE TABLE users (
+  steamid    TEXT PRIMARY KEY,
+  username   TEXT NOT NULL UNIQUE,
+  name       TEXT NOT NULL,
+  email      TEXT UNIQUE,
+  added_at   INTEGER NOT NULL,
+  synced_at  INTEGER,
+  sync_error TEXT
+);
+
+CREATE TABLE game_privacy (
+  steamid    TEXT NOT NULL,
+  appid      INTEGER NOT NULL,
+  hidden     INTEGER NOT NULL,
+  source     TEXT NOT NULL,
+  checked_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
 `,
 ];
 

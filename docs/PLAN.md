@@ -231,3 +231,16 @@ Checks:
 - Going back to v1.1 needs the pre-upgrade database snapshot: older builds refuse a newer schema.
 
 **Check after deploy:** health shows 1.2.0 and `igdbConfigured: true`; the `igdb` job finishes with about 1,650 matched and no `last_error`; `/api/pool?maxHours=10` returns fewer games than `/api/pool`; logs show neither the secret nor a token.
+
+## v1.3: pages for friends
+
+**Status:** built, not deployed (v1.3.0, schema 10: two new tables, `users` and `game_privacy`; nothing existing changes).
+
+- New setting `ADMIN_EMAIL`: the address the owner signs in to Access with. Without it everything works as before, but friends can't be added.
+- Pages move to `/<username>/`. The owner's starts as `/owner/`, and old addresses such as `/library` redirect. API paths under `/api` still mean the owner's page.
+- Behind Access, a token without an email address (a service token) gets 403 once `ADMIN_EMAIL` is set. `/api/health` and the collections import are unaffected.
+- **New background job, `private-games`:** runs once there is a friend, about one request a second over the owner's library (about half an hour for 1,700 games), then weekly.
+- Each friend needs their address in the Access policy.
+- Going back to v1.2 needs the pre-upgrade database snapshot.
+
+**Check after deploy:** health shows 1.3.0; schema 10; `users` has one row, the owner's; row counts elsewhere unchanged; the collections sync still imports; logs clean. Then the owner signs in and sees People in the menu.

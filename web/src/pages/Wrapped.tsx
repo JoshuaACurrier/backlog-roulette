@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatPlaytime, getJson, imageUrl, TIERS } from "../api";
 import { Link, useQueryState } from "../router";
+import { session } from "../session";
 import { ShareActions, usePng } from "../share";
 import { renderWrappedImage } from "../wrappedImage";
 
@@ -76,7 +77,7 @@ function buildSlides(w: Wrapped): Slide[] {
       <>
         <p className="wr-kicker">Backlog Roulette</p>
         <h2 className="wr-huge">
-          Your {when}
+          {session().own ? "Your" : `${session().person.name}'s`} {when}
           <br />
           in games
         </h2>

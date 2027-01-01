@@ -269,3 +269,34 @@ export async function getGlobalAchievementPercentages(appid: number, signal?: Ab
   const body = (await res.json()) as { achievementpercentages?: { achievements?: { name: string; percent: number | string }[] } };
   return new Map((body.achievementpercentages?.achievements ?? []).map((a) => [a.name, Number(a.percent)]));
 }
+
+export interface SteamProfile {
+  steamId: string;
+  name: string;
+  /** Whether the profile itself is public; Game details has its own setting. */
+  isPublic: boolean;
+}
+
+/**
+ * The account behind what people paste: a SteamID64, a profile address, or a custom
+ * profile name. Null when Steam knows no such account.
+ */
+export async function findSteamProfile(apiKey: string, input: string, signal?: AbortSignal): Promise<SteamProfile | null> {
+  const text = input.trim().replace(/^(https?:\/\/)?(www\.)?steamcommunity\.com\//i, "");
+  const given = /^(?:profiles\/)?(\d{17})(?:[/?#].*)?$/.exec(text)?.[1];
+  let steamId = given;
+  if (!steamId) {
+    const vanity = /^(?:id\/)?([\w-]{2,64})(?:[/?#].*)?$/.exec(text)?.[1];
+    if (!vanity) return null;
+    const found = (await getJson(API, "ISteamUser/ResolveVanityURL/v1/", { key: apiKey, vanityurl: vanity }, signal)) as {
+      response?: { success?: number; steamid?: string };
+    };
+    if (found.response?.success !== 1 || !found.response.steamid) return null;
+    steamId = found.response.steamid;
+  }
+  const body = (await getJson(API, "ISteamUser/GetPlayerSummaries/v2/", { key: apiKey, steamids: steamId }, signal)) as {
+    response?: { players?: { steamid: string; personaname?: string; communityvisibilitystate?: number }[] };
+  };
+  const p = body.response?.players?.[0];
+  return p ? { steamId: p.steamid, name: p.personaname ?? "", isPublic: p.communityvisibilitystate === 3 } : null;
+}

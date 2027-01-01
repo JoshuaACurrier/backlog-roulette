@@ -13,7 +13,8 @@ import {
   type Tier,
   type TierEntry,
 } from "../api";
-import { Link, useLocation } from "../router";
+import { Link, navigate, useLocation } from "../router";
+import { canEdit } from "../session";
 import { loadLibrary } from "./Library";
 import { renderTierImage } from "../tierImage";
 import { ShareActions, usePng } from "../share";
@@ -58,6 +59,7 @@ function placeIn(entries: Map<number, TierEntry>, appid: number, tier: Tier, bef
 
 export function TiersPage() {
   const { query } = useLocation();
+  const edit = canEdit();
   const focusId = Number(query.get("game")) || null;
   const [lib, setLib] = useState<Library | null>(null);
   const [placed, setPlaced] = useState<Map<number, TierEntry> | null>(null);
@@ -155,8 +157,8 @@ export function TiersPage() {
       lifted={drag.state?.appid === g.appid}
       insertBefore={opts.zone ? marker(opts.zone, g.appid) : false}
       badge={opts.badge ? (placed.get(g.appid)?.tier ?? null) : null}
-      onPointerDown={opts.draggable === false ? undefined : drag.start(g.appid)}
-      onClick={() => !drag.consumeClick() && setPicker(g.appid)}
+      onPointerDown={!edit || opts.draggable === false ? undefined : drag.start(g.appid)}
+      onClick={() => (edit ? !drag.consumeClick() && setPicker(g.appid) : navigate(`/game/${g.appid}`))}
     />
   );
   const pickerTier = picker !== null ? (placed.get(picker)?.tier ?? null) : null;
@@ -169,21 +171,21 @@ export function TiersPage() {
   const pickerOrder = pickerTier ? byTier.get(pickerTier)!.map((g) => g.appid) : [];
 
   return (
-    <div className={`tiers-page${drag.state ? " dragging" : ""}`}>
+    <div className={`tiers-page${drag.state ? " dragging" : ""}${edit ? "" : " view-only"}`}>
       <section className="tier-board">
         <div className="tier-head">
           <h2>Tier list</h2>
           <span className="muted small">
-            {ranked.toLocaleString()} ranked · drag a game into a tier where you want it, or click it to choose
+            {ranked.toLocaleString()} ranked{edit && " · drag a game into a tier where you want it, or click it to choose"}
           </span>
-          <button
+          {edit && <button
             className="secondary quick-rank-open"
             onClick={() => setQuick(quickQueue)}
             disabled={!quickQueue.length}
             title="Answer which of two games is better until each unranked game finds its spot. Recently played games first."
           >
             Quick rank{quickQueue.length ? ` (${quickQueue.length.toLocaleString()})` : ""}
-          </button>
+          </button>}
           <button className="secondary" onClick={() => setSharing(true)} disabled={!ranked}>
             Share image
           </button>
@@ -204,7 +206,7 @@ export function TiersPage() {
         </div>
       </section>
 
-      <aside className={`tray card${drag.state?.over === "tray" ? " over" : ""}`} data-drop="tray">
+      {edit && <aside className={`tray card${drag.state?.over === "tray" ? " over" : ""}`} data-drop="tray">
         <input
           type="search"
           placeholder="Search your library"
@@ -235,7 +237,7 @@ export function TiersPage() {
             Show more ({(tray.length - trayLimit).toLocaleString()} left)
           </button>
         )}
-      </aside>
+      </aside>}
 
       {drag.state && <DragGhost game={games.get(drag.state.appid)} x={drag.state.x} y={drag.state.y} host={drag.state.host} />}
 
@@ -340,7 +342,7 @@ function TierRow({
             +{(games.length - shown.length).toLocaleString()}
           </button>
         )}
-        {!games.length && <span className="muted small tier-empty">Drop games here</span>}
+        {!games.length && <span className="muted small tier-empty">{canEdit() ? "Drop games here" : "Nothing here"}</span>}
       </div>
     </div>
   );
@@ -871,15 +873,15 @@ function FullTier({
       <div className="full-tier-tools">
         <input type="search" placeholder="Search this tier" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search this tier" />
         <select value={sort} onChange={(e) => setSort(e.target.value as FullSort)} aria-label="Sort">
-          <option value="order">Your order</option>
+          <option value="order">{canEdit() ? "Your order" : "Their order"}</option>
           <option value="recent">Recently ranked</option>
           <option value="name">A–Z</option>
           <option value="most">Most played</option>
         </select>
       </div>
-      <p className="muted small">
+      {canEdit() && <p className="muted small">
         {reorderable ? "Drag to reorder. Click a game to move it to another tier." : "Click a game to move it. Switch to Your order (with no search) to drag."}
-      </p>
+      </p>}
       <div
         className={`full-tier-grid${over ? " over" : ""}${insertEnd ? " insert-end" : ""}`}
         {...(reorderable ? { "data-drop": tier, "data-tail": "" } : {})}

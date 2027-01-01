@@ -19,15 +19,18 @@ import { COOP_LABELS, FEW_SUBMISSIONS, formatHours } from "../facts";
 import { matchesCoop, matchesDeck, matchesTags, matchesTime } from "../matching";
 import { Link } from "../router";
 import { SetupNotices } from "../SetupNotices";
+import { canEdit, session } from "../session";
 
 /** Fetched once per visit, so going back from a game page is instant. */
-let cached: Promise<Library> | null = null;
+let cached: { who: string; p: Promise<Library> } | null = null;
 export function loadLibrary(refresh = false): Promise<Library> {
-  if (!cached || refresh) {
-    cached = getJson<Library>("/api/library");
-    cached.catch(() => (cached = null));
+  const who = session().person.username;
+  if (!cached || cached.who !== who || refresh) {
+    const p = getJson<Library>("/api/library");
+    cached = { who, p };
+    p.catch(() => (cached = null));
   }
-  return cached;
+  return cached.p;
 }
 
 type SortKey = "name" | "playtime" | "lastPlayed" | "release" | "time" | "reviews";
@@ -247,10 +250,10 @@ export function LibraryPage() {
           {(hasTimes || shared.maxHours) && <TimeSelect q={f} setQ={setF} />}
           <CoopSelects q={f} setQ={setF} counts={hasTimes} />
           <DeckSelect value={shared.deck ?? ""} onChange={(deck) => setF({ deck })} />
-          <label>
+          {canEdit() && <label>
             <input type="checkbox" checked={f.hidden === "1"} onChange={(e) => setF({ hidden: e.target.checked ? "1" : "0" })} /> Include hidden (
             {hiddenSet.size.toLocaleString()})
-          </label>
+          </label>}
           <label>
             <input type="checkbox" checked={f.types === "all"} onChange={(e) => setF({ types: e.target.checked ? "all" : "games" })} /> Include DLC,
             software, demos
@@ -263,7 +266,7 @@ export function LibraryPage() {
         <span className="muted">
           {games.length.toLocaleString()} {games.length === 1 ? "game" : "games"}
         </span>
-        <SpinFromThese f={f} />
+        {canEdit() && <SpinFromThese f={f} />}
       </div>
 
       {f.view === "table" ? (

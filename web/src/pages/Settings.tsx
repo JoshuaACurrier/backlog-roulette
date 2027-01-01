@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { formatDate, getJson, sendJson, type CollectionSummary, type Mark, type RandomizerSettings } from "../api";
+import { formatDate, getJson, HIDDEN_REASONS, sendJson, type CollectionSummary, type HiddenReason, type Mark, type RandomizerSettings } from "../api";
 import { Link } from "../router";
+import { hasFriends, session } from "../session";
+import { loadLibrary } from "./Library";
 
 export function SettingsPage() {
   const [settings, setSettings] = useState<RandomizerSettings | null>(null);
@@ -16,11 +18,12 @@ export function SettingsPage() {
   };
   const loadMarks = () => getJson<{ marks: Mark[] }>("/api/marks").then((r) => setMarks(r.marks), () => {});
 
-  useEffect(() => {
+  const load = () => {
     getJson<RandomizerSettings>("/api/randomizer/settings").then(adopt, (e: Error) => setError(e.message));
     getJson<{ collections: CollectionSummary[] }>("/api/collections").then((r) => setCollections(r.collections), () => {});
     void loadMarks();
-  }, []);
+  };
+  useEffect(load, []);
 
   if (error) return <p className="bad">{error}</p>;
   if (!settings || !draft) return <p className="muted">Loading…</p>;
@@ -48,6 +51,8 @@ export function SettingsPage() {
 
   return (
     <div className="status-page">
+      <CollectionsUpload count={collections.length} importedAt={collections[0]?.importedAt ?? null} onDone={load} />
+
       <section className="card">
         <h2>Never offer games from</h2>
         <p className="muted small">
@@ -121,6 +126,102 @@ export function SettingsPage() {
           </ul>
         )}
       </section>
+
+      {hasFriends() && <HiddenGames />}
     </div>
+  );
+}
+
+const COLLECTIONS_FILE = "cloud-storage-namespace-1.json";
+const COLLECTIONS_FOLDER = String.raw`C:\Program Files (x86)\Steam\userdata`;
+
+/** Steam keeps collections in a file on the PC; this sends it to the server from the browser. */
+function CollectionsUpload({ count, importedAt, onDone }: { count: number; importedAt: number | null; onDone: () => void }) {
+  const [state, setState] = useState<{ ok: boolean; text: string } | null>(null);
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    setState(null);
+    try {
+      let data: unknown;
+      try {
+        data = JSON.parse(await file.text());
+      } catch {
+        throw new Error(`That isn't the collections file. It's called ${COLLECTIONS_FILE}.`);
+      }
+      const r = await sendJson<{ imported: number }>("POST", "/api/collections", data);
+      if (r.imported === 0) throw new Error("There were no collections in that file. If several people use Steam on this PC, try another numbered folder.");
+      await loadLibrary(true).catch(() => {});
+      setState({ ok: true, text: `Added ${r.imported} collections.` });
+      onDone();
+    } catch (e) {
+      setState({ ok: false, text: (e as Error).message });
+    }
+  };
+  return (
+    <section className="card">
+      <h2>Steam collections</h2>
+      <p className="muted small">
+        {count ? `${count} collections, last updated ${formatDate(importedAt)}.` : "None yet."} Steam only keeps your collections on your PC. Upload the file
+        again whenever you've changed them{session().me.admin && session().own ? ", or let the sync script do it (see the README)" : ""}.
+      </p>
+      <ol className="muted small steps">
+        <li>
+          Press the button and go to <code>{COLLECTIONS_FOLDER}</code>
+        </li>
+        <li>
+          Open the numbered folder, then <code>config</code>, then <code>cloudstorage</code>
+        </li>
+        <li>
+          Pick <code>{COLLECTIONS_FILE}</code>
+        </li>
+      </ol>
+      <label className="secondary file-button">
+        Upload collections file
+        <input
+          type="file"
+          accept=".json,application/json"
+          onChange={(e) => {
+            void upload(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {state && <p className={state.ok ? "good" : "bad"}>{state.text}</p>}
+    </section>
+  );
+}
+
+/** What friends don't see of this library. */
+function HiddenGames() {
+  const [games, setGames] = useState<{ appid: number; name: string; reason: HiddenReason }[] | null>(null);
+  useEffect(() => {
+    getJson<{ hidden: { appid: number; name: string; reason: HiddenReason }[] }>("/api/privacy").then((r) => setGames(r.hidden), () => {});
+  }, []);
+  if (!games) return null;
+  const listed = games.filter((g) => g.reason !== "unchecked");
+  const waiting = games.length - listed.length;
+  return (
+    <section className="card">
+      <h2>Hidden from friends</h2>
+      <p className="muted small">
+        Friends can look at your library, tier list, stats and Wrapped, without these games. To hide another game, open its page.
+        {waiting > 0 && ` ${waiting.toLocaleString()} more stay hidden until the server has checked with Steam whether they're private.`}
+      </p>
+      {listed.length === 0 ? (
+        <p className="muted">None.</p>
+      ) : (
+        <details>
+          <summary>{listed.length.toLocaleString()} {listed.length === 1 ? "game" : "games"}</summary>
+          <ul className="collections">
+            {listed.map((g) => (
+              <li key={g.appid}>
+                <Link to={`/game/${g.appid}`}>{g.name}</Link>
+                <span className="muted">{HIDDEN_REASONS[g.reason]}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
   );
 }

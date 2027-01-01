@@ -9,7 +9,7 @@ export interface Config {
   dataDir: string;
   /** Steam Web API key (https://steamcommunity.com/dev/apikey). */
   steamApiKey: string;
-  /** SteamID64 of the library owner (single-user mode). */
+  /** SteamID64 of the owner: the admin, and the account the API key belongs to. */
   steamId: string;
   /** Bearer token the collections sync script must send. Import is disabled when empty. */
   syncToken: string;
@@ -18,6 +18,8 @@ export interface Config {
   cfAccessTeamDomain: string;
   /** The Access application's AUD tag. */
   cfAccessAud: string;
+  /** Who the admin signs in to Access as, in lower case. Needed before friends can be added. */
+  adminEmails: string[];
   /** Local hour (container TZ) of the nightly sync and backup. */
   syncHour: number;
   /** Twitch application credentials for IGDB (time to beat, co-op details). Off when either is empty. */
@@ -66,6 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authMode,
     cfAccessTeamDomain: (env.CF_ACCESS_TEAM_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/+$/, ""),
     cfAccessAud: (env.CF_ACCESS_AUD ?? "").trim(),
+    adminEmails: (env.ADMIN_EMAIL ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
     igdbClientId: (env.IGDB_CLIENT_ID ?? "").trim(),
     igdbClientSecret: (env.IGDB_CLIENT_SECRET ?? "").trim(),
     syncHour: intSetting(env, "SYNC_HOUR", 4, 0, 23),

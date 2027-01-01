@@ -102,7 +102,7 @@ test("migration 7 reads Deck ratings already stored and marks store data without
     500,
   );
   db.prepare("INSERT INTO apps (appid, name) VALUES (3, 'Never fetched')").run();
-  db.exec("ALTER TABLE apps DROP COLUMN deck_compat; DROP TABLE daily_stats; DROP TABLE play_log; DROP TABLE igdb; PRAGMA user_version = 6;");
+  db.exec("DROP TABLE users; DROP TABLE game_privacy; ALTER TABLE apps DROP COLUMN deck_compat; DROP TABLE daily_stats; DROP TABLE play_log; DROP TABLE igdb; PRAGMA user_version = 6;");
   db.close();
 
   db = openDb(file);
@@ -127,7 +127,7 @@ test("migration 9 marks store data without reviews for a refetch, and nothing el
   add.run(2, JSON.stringify({ appid: 2, reviews: { summary_filtered: { review_count: 1 } } }), 500);
   add.run(3, null, 500); // delisted
   add.run(4, null, null);
-  db.exec("PRAGMA user_version = 8;");
+  db.exec("DROP TABLE users; DROP TABLE game_privacy; PRAGMA user_version = 8;");
   db.close();
   db = openDb(file);
   const rows = db.prepare("SELECT items_fetched_at AS t FROM apps ORDER BY appid").all() as { t: number | null }[];

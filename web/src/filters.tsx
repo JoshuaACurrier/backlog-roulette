@@ -4,6 +4,7 @@ import { COOP_LABELS } from "./facts";
 import { prefOn } from "./fx";
 import type { GameFilters } from "./matching";
 import { useQueryState } from "./router";
+import { pageKey } from "./session";
 
 /** The filter controls the Library and Spin pages share. */
 
@@ -38,7 +39,7 @@ export interface Remember {
 
 function readSaved({ key, names }: Remember, defaults: Query): Query {
   try {
-    const raw = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown>;
+    const raw = JSON.parse(localStorage.getItem(pageKey(key)) ?? "{}") as Record<string, unknown>;
     return Object.fromEntries(names.filter((k) => typeof raw[k] === "string" && raw[k] !== defaults[k]).map((k) => [k, raw[k] as string]));
   } catch {
     return {};
@@ -55,7 +56,7 @@ export function useRememberedQuery(defaults: Query, remember: Remember): [Query,
   const set: SetQuery = (patch) => {
     if (remember.names.some((k) => k in patch)) {
       const next = { ...q, ...patch };
-      localStorage.setItem(remember.key, JSON.stringify(Object.fromEntries(remember.names.map((k) => [k, next[k]]))));
+      localStorage.setItem(pageKey(remember.key), JSON.stringify(Object.fromEntries(remember.names.map((k) => [k, next[k]]))));
     }
     setQuery(patch);
   };

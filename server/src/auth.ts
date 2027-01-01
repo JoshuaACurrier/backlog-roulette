@@ -3,6 +3,13 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import type { Config } from "./config.js";
 
+declare module "fastify" {
+  interface FastifyRequest {
+    /** The email address in the verified Access token. */
+    accessEmail: string | null;
+  }
+}
+
 export type Guard = (req: FastifyRequest, reply: FastifyReply) => Promise<FastifyReply | void>;
 
 /**
@@ -25,7 +32,8 @@ export function makeAccessGuard(config: Config, keys?: JWTVerifyGetKey): Guard |
       return reply.code(401).send({ error: "Sign in through Cloudflare Access" });
     }
     try {
-      await jwtVerify(token, jwks, { issuer, audience: config.cfAccessAud });
+      const { payload } = await jwtVerify(token, jwks, { issuer, audience: config.cfAccessAud });
+      req.accessEmail = typeof payload.email === "string" ? payload.email : null;
     } catch {
       return reply.code(403).send({ error: "Invalid Cloudflare Access token" });
     }

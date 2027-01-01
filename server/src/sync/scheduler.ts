@@ -6,10 +6,12 @@ import { syncOwnedGames } from "./owned.js";
 import { recordSnapshot } from "../stats.js";
 import { crawlAppDetails, crawlStoreItems, refreshTagNames, sleep, type CrawlOptions } from "./store.js";
 import { prefillCapsules, type ImageCache } from "../images.js";
-import type { AchievementStore } from "../achievements.js";
+import type { AchievementStores } from "../achievements.js";
+import { checkPrivateGames } from "../privacy.js";
+import { listUsers, recordSync, type User } from "../users.js";
 import { crawlIgdb } from "../igdb.js";
 
-export type JobName = "owned" | "tags" | "store-items" | "igdb" | "achievements" | "images" | "store-details" | "backup";
+export type JobName = "owned" | "tags" | "store-items" | "igdb" | "achievements" | "images" | "private-games" | "store-details" | "backup";
 
 /** Wrapped covers this year and last, so achievements are kept current for games played since 1 January last year. */
 export function achievementsSince(now = new Date()): number {
@@ -115,6 +117,10 @@ export class Scheduler {
   private readonly controller = new AbortController();
   private current: Promise<void> | null = null;
   private timer: NodeJS.Timeout | undefined;
+  /** Stops the current run alone; controller stops everything. */
+  private run = new AbortController();
+  private backupDue = false;
+  private interrupting: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly db: Db,
@@ -122,7 +128,7 @@ export class Scheduler {
     private readonly jobs: JobRunner,
     private readonly crawl: Omit<CrawlOptions, "signal"> = {},
     private readonly images?: ImageCache,
-    private readonly achievements?: AchievementStore,
+    private readonly achievements?: AchievementStores,
   ) {}
 
   get running(): boolean {
@@ -147,6 +153,25 @@ export class Scheduler {
     return true;
   }
 
+  /**
+   * Stops the current run, does `change` with nothing else writing, then starts a full sync.
+   * For adding and removing people: the store crawls can take hours, and pick up where they
+   * left off, so a new friend's games needn't wait for them.
+   */
+  interrupt<T>(change: () => T): Promise<T> {
+    const turn = this.interrupting.then(async () => {
+      this.run.abort(new Error("restarting"));
+      await this.current;
+      try {
+        return change();
+      } finally {
+        if (!this.controller.signal.aborted) this.launch({ owned: true, backup: this.backupDue });
+      }
+    });
+    this.interrupting = turn.catch(() => {});
+    return turn;
+  }
+
   async stop(): Promise<void> {
     clearTimeout(this.timer);
     this.controller.abort(new Error("shutting down"));
@@ -164,27 +189,73 @@ export class Scheduler {
   }
 
   private launch(what: { owned: boolean; backup: boolean }): void {
-    this.current = this.pipeline(what)
+    this.run = new AbortController();
+    this.backupDue = what.backup;
+    this.current = this.pipeline(what, AbortSignal.any([this.controller.signal, this.run.signal]))
       .catch(() => {}) // aborted
       .finally(() => {
         this.current = null;
       });
   }
 
-  private async pipeline(what: { owned: boolean; backup: boolean }): Promise<void> {
-    const signal = this.controller.signal;
+  /** The owner first, whose failures fail the job; a friend's are kept on their own page. */
+  private people(): User[] {
+    const { steamId } = this.config;
+    return listUsers(this.db).sort((a, b) => Number(b.steamId === steamId) - Number(a.steamId === steamId));
+  }
+
+  private async syncOwned(apiKey: string, signal: AbortSignal): Promise<unknown> {
+    let own: unknown = null;
+    let failure: unknown = null;
+    const friends = { synced: 0, failed: 0 };
+    for (const user of this.people()) {
+      const isOwner = user.steamId === this.config.steamId;
+      try {
+        const result = await syncOwnedGames(this.db, apiKey, user.steamId, signal);
+        // Today's totals, after the sync so they include it.
+        const snapshot = recordSnapshot(this.db, user.steamId).day;
+        recordSync(this.db, user.steamId, null);
+        if (isOwner) own = { ...result, snapshot };
+        else friends.synced++;
+      } catch (err) {
+        if (signal.aborted) throw err;
+        recordSync(this.db, user.steamId, err instanceof Error ? err.message : String(err));
+        if (isOwner) failure = err;
+        else friends.failed++;
+      }
+    }
+    if (failure) throw failure;
+    return friends.synced + friends.failed ? { ...(own as object), friends } : own;
+  }
+
+  private async crawlAchievements(stores: AchievementStores, signal: AbortSignal): Promise<unknown> {
+    let own: unknown = null;
+    let failure: unknown = null;
+    const friends = { fetched: 0, failed: 0 };
+    for (const user of this.people()) {
+      const isOwner = user.steamId === this.config.steamId;
+      try {
+        const result = await stores.for(user.steamId).crawlPlayed(achievementsSince(), { signal });
+        if (isOwner) own = result;
+        else {
+          friends.fetched += result.fetched;
+          friends.failed += result.failed;
+        }
+      } catch (err) {
+        if (signal.aborted) throw err;
+        if (isOwner) failure = err;
+        else friends.failed++;
+      }
+    }
+    if (failure) throw failure;
+    return friends.fetched + friends.failed ? { ...(own as object), friends } : own;
+  }
+
+  private async pipeline(what: { owned: boolean; backup: boolean }, signal: AbortSignal): Promise<void> {
     const { steamApiKey, steamId } = this.config;
     const opts: CrawlOptions = { ...this.crawl, signal };
     if (what.owned && steamApiKey && steamId) {
-      await this.jobs.run(
-        "owned",
-        async () => {
-          const result = await syncOwnedGames(this.db, steamApiKey, steamId, signal);
-          // Today's totals, after the sync so they include it.
-          return { ...result, snapshot: recordSnapshot(this.db, steamId).day };
-        },
-        signal,
-      );
+      await this.jobs.run("owned", () => this.syncOwned(steamApiKey, signal), signal);
     }
     await this.jobs.run("tags", async () => ({ tags: await refreshTagNames(this.db, this.jobs.lastOk("tags"), opts) }), signal);
     await this.jobs.run("store-items", () => crawlStoreItems(this.db, opts), signal);
@@ -194,11 +265,24 @@ export class Scheduler {
     }
     if (this.achievements) {
       const store = this.achievements;
-      await this.jobs.run("achievements", () => store.crawlPlayed(achievementsSince(), { signal }), signal);
+      await this.jobs.run("achievements", () => this.crawlAchievements(store, signal), signal);
     }
     if (this.images && this.config.imagePrefill && steamId) {
       const images = this.images;
-      await this.jobs.run("images", () => prefillCapsules(images, this.db, steamId, { signal, delayMs: 100, sleep }), signal);
+      await this.jobs.run(
+        "images",
+        async () => {
+          const total = { fetched: 0, missing: 0, stoppedAtCap: false };
+          for (const user of this.people()) {
+            const r = await prefillCapsules(images, this.db, user.steamId, { signal, delayMs: 100, sleep });
+            total.fetched += r.fetched;
+            total.missing += r.missing;
+            total.stoppedAtCap ||= r.stoppedAtCap;
+          }
+          return total;
+        },
+        signal,
+      );
     }
     if (what.backup) {
       await this.jobs.run(
@@ -206,6 +290,11 @@ export class Scheduler {
         () => ({ file: backupDatabase(this.db, this.config.backupDir, this.config.backupKeep) }),
         signal,
       );
+      this.backupDue = false;
+    }
+    // Only matters once someone else can look.
+    if (steamApiKey && steamId && this.people().length > 1) {
+      await this.jobs.run("private-games", () => checkPrivateGames(this.db, steamApiKey, steamId, { signal }), signal);
     }
     await this.jobs.run("store-details", () => crawlAppDetails(this.db, opts), signal);
   }

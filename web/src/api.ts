@@ -1,4 +1,43 @@
+import { apiPath } from "./session";
+
 /** Types and fetchers for the server's API. */
+
+/** Who's signed in, and everyone with a page here. */
+export interface Me {
+  member: boolean;
+  admin: boolean;
+  username: string | null;
+  people: { username: string; name: string }[];
+}
+
+export interface AdminUser {
+  steamId: string;
+  username: string;
+  name: string;
+  email: string | null;
+  syncedAt: number | null;
+  syncError: string | null;
+  owner: boolean;
+  games: number;
+}
+
+export interface SteamLookup {
+  steamId: string;
+  name: string;
+  isPublic: boolean;
+  /** Null when Steam won't say. */
+  games: number | null;
+}
+
+/** Why friends can't see a game. */
+export type HiddenReason = "collection" | "steam" | "unknown" | "unchecked" | "manual";
+export const HIDDEN_REASONS: Record<HiddenReason, string> = {
+  collection: "in your Hidden collection",
+  steam: "private in Steam",
+  unknown: "Steam couldn't say if it's private",
+  unchecked: "not checked with Steam yet",
+  manual: "your choice",
+};
 
 export interface Health {
   ok: boolean;
@@ -124,10 +163,12 @@ export interface GameDetail {
   reviews: Reviews | null;
   storeLoaded: boolean;
   tier: Tier | null;
+  /** Only for the page's owner: why friends can't see it, or null. */
+  friendsHidden?: HiddenReason | null;
 }
 
 export async function getJson<T>(url: string): Promise<T> {
-  const res = await fetch(url);
+  const res = await fetch(apiPath(url));
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(body?.error ?? `${url}: HTTP ${res.status}`);
@@ -266,8 +307,8 @@ export const OUTCOME_LABELS: Record<Outcome, string> = {
   never: "Never",
 };
 
-export async function sendJson<T>(method: "POST" | "PUT" | "DELETE", url: string, body?: unknown): Promise<T> {
-  const res = await fetch(url, {
+export async function sendJson<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<T> {
+  const res = await fetch(apiPath(url), {
     method,
     headers: body === undefined ? {} : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
